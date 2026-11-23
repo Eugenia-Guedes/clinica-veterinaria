@@ -38,7 +38,18 @@ def criar_tutor(client):
 
 
 def criar_pet(client, usuario_id):
-    """Cadastra um pet vinculado ao tutor e retorna seu ID."""
+    """Cadastra um pet autenticando o tutor respons?vel."""
+    resposta_login = client.post("/login", json={
+        "email": "tutor@teste.com",
+        "senha": "senhaSegura123",
+    })
+
+    assert resposta_login.status_code == 200, resposta_login.get_json()
+
+    headers = {
+        "Authorization": f"Bearer {resposta_login.json['access_token']}"
+    }
+
     resposta = client.post(
         "/pets",
         json={
@@ -49,6 +60,7 @@ def criar_pet(client, usuario_id):
             "data_nascimento": "2023-01-15",
             "usuario_id": usuario_id,
         },
+        headers=headers,
     )
 
     assert resposta.status_code == 201, resposta.get_json()
@@ -57,7 +69,22 @@ def criar_pet(client, usuario_id):
 
 
 def criar_consulta(client, pet_id, veterinario_id):
-    """Cadastra uma consulta vinculada ao pet e ao veterinário."""
+    """Cadastra uma consulta vinculada ao pet e ao veterin?rio."""
+
+    resposta_login = client.post(
+        "/login",
+        json={
+            "email": "tutor@teste.com",
+            "senha": "senhaSegura123",
+        },
+    )
+
+    assert resposta_login.status_code == 200, resposta_login.get_json()
+
+    headers = {
+        "Authorization": f"Bearer {resposta_login.json['access_token']}"
+    }
+
     return client.post(
         "/consultas",
         json={
@@ -67,8 +94,8 @@ def criar_consulta(client, pet_id, veterinario_id):
             "hora": "14:00",
             "motivo": "Consulta de rotina",
         },
+        headers=headers,
     )
-
 
 def criar_disponibilidade(client, veterinario_id):
     """Cadastra uma disponibilidade para o veterinário."""

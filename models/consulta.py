@@ -10,6 +10,7 @@ class Consulta(db.Model):
     veterinario_id = db.Column(db.Integer, db.ForeignKey("veterinarios.id"), nullable=False)
     data = db.Column(db.Date, nullable=False)
     hora = db.Column(db.String(5), nullable=False)
+    duracao_minutos = db.Column(db.Integer, nullable=False, default=30)
     motivo = db.Column(db.String(255), nullable=True)
     status = db.Column(db.String(20), nullable=False, default="Agendada")
 

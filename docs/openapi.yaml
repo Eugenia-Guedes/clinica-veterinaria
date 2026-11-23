@@ -1,0 +1,386 @@
+﻿
+openapi: 3.0.3
+
+info:
+  title: API ClÃ­nica VeterinÃ¡ria
+  description: |
+    DocumentaÃ§Ã£o da API do sistema de gerenciamento de uma ClÃ­nica VeterinÃ¡ria.
+
+    Esta versÃ£o documenta o mÃ³dulo de VeterinÃ¡rios, incluindo cadastro,
+    listagem, consulta por identificador, atualizaÃ§Ã£o e exclusÃ£o.
+  version: 1.0.0
+
+servers:
+  - url: http://127.0.0.1:5000
+    description: Ambiente local de desenvolvimento
+
+tags:
+  - name: VeterinÃ¡rios
+    description: OperaÃ§Ãµes de gerenciamento dos veterinÃ¡rios da clÃ­nica.
+
+paths:
+  /veterinarios:
+    post:
+      tags:
+        - VeterinÃ¡rios
+      summary: Cadastrar veterinÃ¡rio
+      description: |
+        Cadastra um novo veterinÃ¡rio.
+
+        Os campos nome e especialidade sÃ£o obrigatÃ³rios.
+        Campos adicionais nÃ£o sÃ£o permitidos.
+      operationId: cadastrarVeterinario
+      requestBody:
+        required: true
+        description: Dados necessÃ¡rios para cadastrar um veterinÃ¡rio.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VeterinarioEntrada'
+            example:
+              nome: Ana Silva
+              especialidade: ClÃ­nica Geral
+      responses:
+        '201':
+          description: VeterinÃ¡rio cadastrado com sucesso.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RespostaVeterinario'
+              example:
+                mensagem: VeterinÃ¡rio cadastrado com sucesso.
+                veterinario:
+                  id: 1
+                  nome: Ana Silva
+                  especialidade: ClÃ­nica Geral
+        '400':
+          description: Dados ausentes, invÃ¡lidos ou campos nÃ£o permitidos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: O campo nome Ã© obrigatÃ³rio.
+        '409':
+          description: Conflito de integridade ao cadastrar.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: NÃ£o foi possÃ­vel cadastrar o veterinÃ¡rio devido a um conflito de integridade.
+        '500':
+          description: Erro interno ao cadastrar o veterinÃ¡rio.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: NÃ£o foi possÃ­vel cadastrar o veterinÃ¡rio.
+
+    get:
+      tags:
+        - VeterinÃ¡rios
+      summary: Listar veterinÃ¡rios
+      description: Retorna todos os veterinÃ¡rios cadastrados, ordenados pelo identificador.
+      operationId: listarVeterinarios
+      responses:
+        '200':
+          description: Lista de veterinÃ¡rios retornada com sucesso.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Veterinario'
+              example:
+                - id: 1
+                  nome: Ana Silva
+                  especialidade: ClÃ­nica Geral
+                - id: 2
+                  nome: Pedro Santos
+                  especialidade: Cirurgia
+        '500':
+          description: Erro interno ao listar os veterinÃ¡rios.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: NÃ£o foi possÃ­vel listar os veterinÃ¡rios.
+
+  /veterinarios/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Identificador numÃ©rico do veterinÃ¡rio.
+        schema:
+          type: integer
+          minimum: 1
+        example: 1
+
+    get:
+      tags:
+        - VeterinÃ¡rios
+      summary: Buscar veterinÃ¡rio por ID
+      description: Retorna os dados de um veterinÃ¡rio especÃ­fico.
+      operationId: buscarVeterinario
+      responses:
+        '200':
+          description: VeterinÃ¡rio encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Veterinario'
+              example:
+                id: 1
+                nome: Ana Silva
+                especialidade: ClÃ­nica Geral
+        '404':
+          description: VeterinÃ¡rio nÃ£o encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: VeterinÃ¡rio nÃ£o encontrado.
+        '500':
+          description: Erro interno ao buscar o veterinÃ¡rio.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: NÃ£o foi possÃ­vel buscar o veterinÃ¡rio.
+
+    put:
+      tags:
+        - VeterinÃ¡rios
+      summary: Atualizar veterinÃ¡rio
+      description: |
+        Atualiza os dados de um veterinÃ¡rio existente.
+
+        A implementaÃ§Ã£o atual permite atualizaÃ§Ã£o parcial:
+        Ã© possÃ­vel enviar nome, especialidade ou ambos.
+
+        Ã‰ obrigatÃ³rio enviar pelo menos um campo permitido.
+        Campos adicionais nÃ£o sÃ£o aceitos.
+      operationId: atualizarVeterinario
+      requestBody:
+        required: true
+        description: Um ou mais campos que serÃ£o atualizados.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VeterinarioAtualizacao'
+            examples:
+              atualizarNome:
+                summary: Atualizar somente o nome
+                value:
+                  nome: Ana Souza
+              atualizarEspecialidade:
+                summary: Atualizar somente a especialidade
+                value:
+                  especialidade: Dermatologia
+              atualizarTodos:
+                summary: Atualizar os dois campos
+                value:
+                  nome: Ana Souza
+                  especialidade: Dermatologia
+      responses:
+        '200':
+          description: VeterinÃ¡rio atualizado com sucesso.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RespostaVeterinario'
+              example:
+                mensagem: VeterinÃ¡rio atualizado com sucesso.
+                veterinario:
+                  id: 1
+                  nome: Ana Souza
+                  especialidade: Dermatologia
+        '400':
+          description: Dados ausentes, invÃ¡lidos ou campos nÃ£o permitidos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: Envie os dados em formato JSON.
+        '404':
+          description: VeterinÃ¡rio nÃ£o encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: VeterinÃ¡rio nÃ£o encontrado.
+        '409':
+          description: Conflito de integridade ao atualizar.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: NÃ£o foi possÃ­vel atualizar o veterinÃ¡rio devido a um conflito de integridade.
+        '500':
+          description: Erro interno ao atualizar o veterinÃ¡rio.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: NÃ£o foi possÃ­vel atualizar o veterinÃ¡rio.
+
+    delete:
+      tags:
+        - VeterinÃ¡rios
+      summary: Excluir veterinÃ¡rio
+      description: |
+        Exclui um veterinÃ¡rio, desde que nÃ£o existam consultas ou
+        disponibilidades vinculadas a ele.
+
+        Caso existam registros relacionados, a exclusÃ£o Ã© impedida.
+      operationId: excluirVeterinario
+      responses:
+        '200':
+          description: VeterinÃ¡rio excluÃ­do com sucesso.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mensagem'
+              example:
+                mensagem: VeterinÃ¡rio excluÃ­do com sucesso.
+        '404':
+          description: VeterinÃ¡rio nÃ£o encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: VeterinÃ¡rio nÃ£o encontrado.
+        '409':
+          description: |
+            NÃ£o foi possÃ­vel excluir porque existem consultas,
+            disponibilidades ou outros registros vinculados.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              examples:
+                consultasVinculadas:
+                  summary: Existem consultas vinculadas
+                  value:
+                    erro: NÃ£o Ã© possÃ­vel excluir este veterinÃ¡rio porque existem consultas vinculadas.
+                disponibilidades vinculadas:
+                  summary: Existem disponibilidades vinculadas
+                  value:
+                    erro: NÃ£o Ã© possÃ­vel excluir este veterinÃ¡rio porque existem disponibilidades vinculadas.
+                outrosRegistros:
+                  summary: Outro conflito de integridade
+                  value:
+                    erro: NÃ£o Ã© possÃ­vel excluir este veterinÃ¡rio porque existem registros vinculados.
+        '500':
+          description: Erro interno ao excluir o veterinÃ¡rio.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+              example:
+                erro: NÃ£o foi possÃ­vel excluir o veterinÃ¡rio.
+
+components:
+  schemas:
+    Veterinario:
+      type: object
+      description: RepresentaÃ§Ã£o de um veterinÃ¡rio cadastrado.
+      required:
+        - id
+        - nome
+        - especialidade
+      properties:
+        id:
+          type: integer
+          example: 1
+          description: Identificador Ãºnico do veterinÃ¡rio.
+        nome:
+          type: string
+          maxLength: 100
+          example: Ana Silva
+          description: Nome do veterinÃ¡rio.
+        especialidade:
+          type: string
+          maxLength: 60
+          example: ClÃ­nica Geral
+          description: Especialidade do veterinÃ¡rio.
+
+    VeterinarioEntrada:
+      type: object
+      additionalProperties: false
+      required:
+        - nome
+        - especialidade
+      properties:
+        nome:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Ana Silva
+          description: Nome obrigatÃ³rio, nÃ£o vazio e com atÃ© 100 caracteres.
+        especialidade:
+          type: string
+          minLength: 1
+          maxLength: 60
+          example: ClÃ­nica Geral
+          description: Especialidade obrigatÃ³ria, nÃ£o vazia e com atÃ© 60 caracteres.
+
+    VeterinarioAtualizacao:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        nome:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: Ana Souza
+          description: Novo nome, com atÃ© 100 caracteres.
+        especialidade:
+          type: string
+          minLength: 1
+          maxLength: 60
+          example: Dermatologia
+          description: Nova especialidade, com atÃ© 60 caracteres.
+
+    RespostaVeterinario:
+      type: object
+      required:
+        - mensagem
+        - veterinario
+      properties:
+        mensagem:
+          type: string
+          example: VeterinÃ¡rio cadastrado com sucesso.
+        veterinario:
+          $ref: '#/components/schemas/Veterinario'
+
+    Mensagem:
+      type: object
+      required:
+        - mensagem
+      properties:
+        mensagem:
+          type: string
+          example: VeterinÃ¡rio excluÃ­do com sucesso.
+
+    Erro:
+      type: object
+      required:
+        - erro
+      properties:
+        erro:
+          type: string
+          example: VeterinÃ¡rio nÃ£o encontrado.
+

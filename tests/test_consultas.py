@@ -13,30 +13,77 @@ def client():
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
         "JWT_SECRET_KEY": "chave-segura-exclusiva-para-testes-uniesp-2026",
     })
+
     with app.test_client() as client:
+        resposta = client.post("/usuarios", json={
+            "nome": "Tutor Autenticacao",
+            "email": "auth@teste.com",
+            "telefone": "83999999999",
+            "senha": SENHA,
+        })
+
+        assert resposta.status_code == 201
+
+        login = client.post("/login", json={
+            "email": "auth@teste.com",
+            "senha": SENHA,
+        })
+
+        assert login.status_code == 200
+
+        client.environ_base["HTTP_AUTHORIZATION"] = (
+            f"Bearer {login.json['access_token']}"
+        )
+
         yield client
+
     with app.app_context():
         db.session.remove()
         db.drop_all()
+
 
 
 SENHA = "senhaSegura123"
 
 
 def criar_tutor(client, email="tutor@teste.com"):
-    """Cadastra um tutor e devolve seu id."""
+    """Cadastra e autentica um tutor para os testes."""
     resposta = client.post("/usuarios", json={
         "nome": "Tutor Teste",
         "email": email,
         "telefone": "83999999999",
         "senha": SENHA,
     })
+
     assert resposta.status_code == 201
+
+    login = client.post("/login", json={
+        "email": email,
+        "senha": SENHA,
+    })
+
+    assert login.status_code == 200
+
+    client.environ_base["HTTP_AUTHORIZATION"] = (
+        f"Bearer {login.json['access_token']}"
+    )
+
     return resposta.json["usuario"]["id"]
 
 
+
 def criar_pet(client, usuario_id, nome="Rex", **campos):
-    """Cadastra um pet e devolve seu id."""
+    """Cadastra um pet autenticando o tutor respons?vel."""
+    resposta_login = client.post("/login", json={
+        "email": "tutor@teste.com",
+        "senha": SENHA,
+    })
+    assert resposta_login.status_code == 200
+
+    headers = {
+        "Authorization": f"Bearer {resposta_login.json['access_token']}"
+    }
+
     dados = {
         "nome": nome,
         "especie": "Cachorro",
@@ -46,23 +93,45 @@ def criar_pet(client, usuario_id, nome="Rex", **campos):
         "usuario_id": usuario_id,
     }
     dados.update(campos)
-    resposta = client.post("/pets", json=dados)
-    assert resposta.status_code == 201
+
+    resposta = client.post("/pets", json=dados, headers=headers)
+    assert resposta.status_code == 201, resposta.get_json()
     return resposta.json["pet"]["id"]
 
 
 def criar_veterinario(
     client,
     nome="Dra. Laura",
-    especialidade="Clínica Geral"
+    especialidade="Cl?nica Geral",
 ):
-    """Cadastra um veterinário e devolve seu id."""
     resposta = client.post("/veterinarios", json={
         "nome": nome,
         "especialidade": especialidade,
     })
+
     assert resposta.status_code == 201
-    return resposta.json["veterinario"]["id"]
+
+    veterinario_id = resposta.json["veterinario"]["id"]
+
+    for dia in (
+        "segunda",
+        "terca",
+        "quarta",
+        "quinta",
+        "sexta",
+        "sabado",
+    ):
+        resposta = client.post("/disponibilidade", json={
+            "veterinario_id": veterinario_id,
+            "dia_semana": dia,
+            "hora_inicio": "08:00",
+            "hora_fim": "18:00",
+        })
+
+        assert resposta.status_code == 201, resposta.json
+
+    return veterinario_id
+
 
 
 def criar_consulta(client, pet_id, veterinario_id, **campos):
@@ -466,7 +535,17 @@ def test_excluir_pet_exclui_consultas_em_cascata(client):
     vet_id = criar_veterinario(client)
     c_id = criar_consulta(client, pet_id, vet_id).json["consulta"]["id"]
 
-    del_pet = client.delete(f"/pets/{pet_id}")
+    login = client.post("/login", json={
+        "email": "tutor@teste.com",
+        "senha": SENHA,
+    })
+    assert login.status_code == 200
+
+    headers = {
+        "Authorization": f"Bearer {login.json['access_token']}"
+    }
+
+    del_pet = client.delete(f"/pets/{pet_id}", headers=headers)
     assert del_pet.status_code == 200
 
     assert client.get(f"/consultas/{c_id}").status_code == 404

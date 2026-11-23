@@ -212,12 +212,29 @@ def test_atualizar_com_horario_invalido_retorna_400(client):
     assert resposta.status_code == 400
 
 
-def test_atualizar_para_dia_ja_ocupado_retorna_409(client):
+def test_atualizar_para_outro_periodo_no_mesmo_dia_e_permitido(client):
     vet_id = criar_veterinario(client)
     criar_disponibilidade(client, vet_id, dia_semana="segunda")
 
     id_terca = criar_disponibilidade(
-        client, vet_id, dia_semana="terca"
+        client, vet_id, dia_semana="terca",
+        hora_inicio="13:00", hora_fim="17:00"
+    ).json["disponibilidade"]["id"]
+
+    resposta = client.put(
+        f"/disponibilidade/{id_terca}", json={"dia_semana": "segunda"}
+    )
+
+    assert resposta.status_code == 200
+
+
+def test_atualizar_para_periodo_sobreposto_retorna_409(client):
+    vet_id = criar_veterinario(client)
+    criar_disponibilidade(client, vet_id, dia_semana="segunda")
+
+    id_terca = criar_disponibilidade(
+        client, vet_id, dia_semana="terca",
+        hora_inicio="10:00", hora_fim="14:00"
     ).json["disponibilidade"]["id"]
 
     resposta = client.put(

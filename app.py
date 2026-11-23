@@ -1,17 +1,19 @@
-import os
+﻿import os
 from datetime import timedelta
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, render_template, send_from_directory
 from flask_cors import CORS
 
 from extensions import db, jwt
 
+# Importacao dos modelos
 from models.usuario import Usuario
 from models.veterinario import Veterinario
 from models.disponibilidade import Disponibilidade
 from models.pet import Pet
 from models.consulta import Consulta
 
+# Importacao das rotas
 from routes.usuarios import usuarios_bp
 from routes.routes.veterinarios import veterinarios_bp
 from routes.routes.disponibilidade import disponibilidade_bp
@@ -24,18 +26,26 @@ def create_app(config=None):
 
     app.config.update(
         SQLALCHEMY_DATABASE_URI=os.getenv(
-            "DATABASE_URL", "sqlite:///clinica.db"
+            "DATABASE_URL",
+            "sqlite:///clinica.db"
         ),
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
-        JWT_SECRET_KEY=os.getenv(
-            "JWT_SECRET_KEY",
-            "CHAVE_TEMPORARIA_DESENVOLVIMENTO_UNIESP_2026"
-        ),
+        JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY"),
         JWT_ACCESS_TOKEN_EXPIRES=timedelta(hours=1),
+        DEBUG=os.getenv("FLASK_DEBUG", "false").lower() == "true",
     )
 
     if config:
         app.config.update(config)
+
+    # Validacao obrigatoria da chave JWT
+    jwt_secret = app.config.get("JWT_SECRET_KEY")
+
+    if not isinstance(jwt_secret, str) or len(jwt_secret) < 32:
+        raise RuntimeError(
+            "JWT_SECRET_KEY deve estar configurada "
+            "e possuir pelo menos 32 caracteres."
+        )
 
     CORS(app)
 
@@ -51,7 +61,22 @@ def create_app(config=None):
     @app.get("/")
     def inicio():
         return jsonify(
-            mensagem="API da Clínica Veterinária UNIESP funcionando!"
+            mensagem="API da Clinica Veterinaria UNIESP funcionando!"
+        )
+
+    # Documentacao Swagger UI
+    @app.get("/docs")
+    @app.get("/docs/")
+    def documentacao_swagger():
+        return render_template("swagger.html")
+
+    # Especificacao OpenAPI
+    @app.get("/openapi.yaml")
+    def especificacao_openapi():
+        return send_from_directory(
+            os.path.join(app.root_path, "docs"),
+            "openapi.yaml",
+            mimetype="application/yaml"
         )
 
     with app.app_context():
@@ -60,7 +85,6 @@ def create_app(config=None):
     return app
 
 
-app = create_app()
-
 if __name__ == "__main__":
-    app.run(debug=True)
+    app = create_app()
+    app.run(debug=app.config["DEBUG"])

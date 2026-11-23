@@ -1,4 +1,4 @@
-import pytest
+﻿import pytest
 
 from app import create_app
 from extensions import db
@@ -21,7 +21,7 @@ def client():
 
 
 def test_fluxo_usuario_login_pet(client):
-    # 1. Cadastrar um usuário
+    # 1. Cadastrar um usuÃ¡rio
     resposta_usuario = client.post("/usuarios", json={
         "nome": "Maria Silva",
         "email": "maria.integracao@teste.com",
@@ -47,7 +47,7 @@ def test_fluxo_usuario_login_pet(client):
         "Authorization": f"Bearer {token}"
     }
 
-    # 3. Consultar o usuário autenticado
+    # 3. Consultar o usuÃ¡rio autenticado
     resposta_perfil = client.get(
         f"/usuarios/{usuario_id}",
         headers=headers,
@@ -56,7 +56,7 @@ def test_fluxo_usuario_login_pet(client):
     assert resposta_perfil.status_code == 200
     assert resposta_perfil.json["id"] == usuario_id
 
-    # 4. Cadastrar um pet vinculado ao usuário
+    # 4. Cadastrar um pet vinculado ao usuÃ¡rio
     resposta_pet = client.post("/pets", json={
         "nome": "Rex",
         "especie": "Cachorro",
@@ -64,23 +64,27 @@ def test_fluxo_usuario_login_pet(client):
         "sexo": "M",
         "data_nascimento": "2023-05-10",
         "usuario_id": usuario_id,
-    })
+    }, headers=headers)
 
     assert resposta_pet.status_code == 201
 
     pet_id = resposta_pet.json["pet"]["id"]
 
     # 5. Consultar o pet cadastrado
-    resposta_busca = client.get(f"/pets/{pet_id}")
+    resposta_busca = client.get(
+        f"/pets/{pet_id}",
+        headers=headers,
+    )
 
     assert resposta_busca.status_code == 200
     assert resposta_busca.json["nome"] == "Rex"
     assert resposta_busca.json["usuario_id"] == usuario_id
 
-    # 6. Listar os pets do usuário
+    # 6. Listar os pets do usuÃ¡rio
     resposta_lista = client.get(
         "/pets",
         query_string={"usuario_id": usuario_id},
+        headers=headers,
     )
 
     assert resposta_lista.status_code == 200
@@ -92,9 +96,9 @@ def test_fluxo_usuario_login_pet(client):
 
 def test_fluxo_completo_agendamento_consulta(client):
 
-    # 1. Cadastrar usuário
+    # 1. Cadastrar usuÃ¡rio
     resposta_usuario = client.post("/usuarios", json={
-        "nome": "João Silva",
+        "nome": "JoÃ£o Silva",
         "email": "joao.integracao@teste.com",
         "telefone": "83988888888",
         "senha": "SenhaSegura123"
@@ -103,22 +107,35 @@ def test_fluxo_completo_agendamento_consulta(client):
     assert resposta_usuario.status_code == 201
     usuario_id = resposta_usuario.json["usuario"]["id"]
 
-    # 2. Cadastrar pet
+    # 2. Realizar login
+    resposta_login = client.post("/login", json={
+        "email": "joao.integracao@teste.com",
+        "senha": "SenhaSegura123"
+    })
+
+    assert resposta_login.status_code == 200
+
+    token = resposta_login.json["access_token"]
+    headers = {
+        "Authorization": f"Bearer {token}"
+    }
+
+    # 3. Cadastrar pet
     resposta_pet = client.post("/pets", json={
         "nome": "Thor",
         "especie": "Cachorro",
         "raca": "Golden Retriever",
         "sexo": "M",
         "usuario_id": usuario_id
-    })
+    }, headers=headers)
 
     assert resposta_pet.status_code == 201
     pet_id = resposta_pet.json["pet"]["id"]
 
-    # 3. Cadastrar veterinário
+    # 3. Cadastrar veterinÃ¡rio
     resposta_veterinario = client.post("/veterinarios", json={
         "nome": "Dra. Ana Costa",
-        "especialidade": "Clínica Geral"
+        "especialidade": "ClÃ­nica Geral"
     })
 
     assert resposta_veterinario.status_code == 201
@@ -158,7 +175,8 @@ def test_fluxo_completo_agendamento_consulta(client):
 
     resposta_consulta = client.post(
         "/consultas",
-        json=dados_consulta
+        json=dados_consulta,
+        headers=headers
     )
 
     assert resposta_consulta.status_code == 201
@@ -167,17 +185,19 @@ def test_fluxo_completo_agendamento_consulta(client):
 
     assert resposta_consulta.json["consulta"]["status"] == "Agendada"
 
-    # 7. Verificar conflito de horário
+    # 7. Verificar conflito de horÃ¡rio
     resposta_conflito = client.post(
         "/consultas",
-        json=dados_consulta
+        json=dados_consulta,
+        headers=headers
     )
 
     assert resposta_conflito.status_code == 409
 
     # 8. Consultar agendamento
     resposta_busca = client.get(
-        f"/consultas/{consulta_id}"
+        f"/consultas/{consulta_id}",
+        headers=headers
     )
 
     assert resposta_busca.status_code == 200
@@ -190,7 +210,8 @@ def test_fluxo_completo_agendamento_consulta(client):
         json={
             "data": "2026-11-02",
             "hora": "10:00"
-        }
+        },
+        headers=headers
     )
 
     assert resposta_remarcacao.status_code == 200
@@ -199,15 +220,17 @@ def test_fluxo_completo_agendamento_consulta(client):
 
     # 10. Cancelar consulta
     resposta_cancelamento = client.put(
-        f"/consultas/{consulta_id}/cancelar"
+        f"/consultas/{consulta_id}/cancelar",
+        headers=headers
     )
 
     assert resposta_cancelamento.status_code == 200
     assert resposta_cancelamento.json["consulta"]["status"] == "Cancelada"
 
-    # 11. Verificar situação final
+    # 11. Verificar situaÃ§Ã£o final
     resposta_final = client.get(
-        f"/consultas/{consulta_id}"
+        f"/consultas/{consulta_id}",
+        headers=headers
     )
 
     assert resposta_final.status_code == 200

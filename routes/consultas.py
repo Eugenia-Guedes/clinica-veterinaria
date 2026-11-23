@@ -1,14 +1,36 @@
-from datetime import date, datetime
+﻿from datetime import date, datetime
 
 from flask import Blueprint, jsonify, request
+from flask_jwt_extended import jwt_required, get_jwt_identity
 
 from extensions import db
 from models.consulta import Consulta
+from models.disponibilidade import Disponibilidade
 from models.pet import Pet
 from models.veterinario import Veterinario
 
 
 consultas_bp = Blueprint("consultas", __name__)
+
+
+def usuario_atual_id():
+    """Retorna o ID do usuário autenticado pelo JWT."""
+    return int(get_jwt_identity())
+
+
+def consulta_do_usuario(consulta_id, usuario_id):
+    """Busca uma consulta pertencente ao usuário autenticado."""
+    return (
+        Consulta.query
+        .join(Pet, Consulta.pet_id == Pet.id)
+        .filter(
+            Consulta.id == consulta_id,
+            Pet.usuario_id == usuario_id
+        )
+        .first()
+    )
+
+DURACOES_PERMITIDAS = (30, 45, 60)
 
 STATUS_PERMITIDOS = (
     "Agendada",
@@ -64,6 +86,66 @@ def domingo_nao_permitido(data_consulta):
     return data_consulta.weekday() == 6
 
 
+def hora_em_minutos(hora):
+    """Converte HH:MM para minutos desde meia-noite."""
+    horario = datetime.strptime(hora, "%H:%M")
+    return horario.hour * 60 + horario.minute
+
+
+def intervalo_consulta(hora, duracao):
+    """Retorna início e fim da consulta em minutos."""
+    inicio = hora_em_minutos(hora)
+    return inicio, inicio + duracao
+
+
+def veterinario_disponivel(veterinario_id, data_obj, hora, duracao):
+    """Verifica se toda a consulta cabe em um período de disponibilidade."""
+    if domingo_nao_permitido(data_obj):
+        return False
+
+    dias = (
+        "segunda", "terca", "quarta",
+        "quinta", "sexta", "sabado", "domingo"
+    )
+
+    dia = dias[data_obj.weekday()]
+    inicio_consulta, fim_consulta = intervalo_consulta(hora, duracao)
+
+    disponibilidades = Disponibilidade.query.filter_by(
+        veterinario_id=veterinario_id,
+        dia_semana=dia
+    ).all()
+
+    for disponibilidade in disponibilidades:
+        inicio = hora_em_minutos(disponibilidade.hora_inicio)
+        fim = hora_em_minutos(disponibilidade.hora_fim)
+
+        if inicio_consulta >= inicio and fim_consulta <= fim:
+            return True
+
+    return False
+
+
+def existe_conflito_intervalo(
+    consultas,
+    hora,
+    duracao,
+):
+    """Verifica sobreposição entre intervalos de consultas."""
+    inicio_novo, fim_novo = intervalo_consulta(hora, duracao)
+
+    for consulta in consultas:
+        inicio_existente, fim_existente = intervalo_consulta(
+            consulta.hora,
+            consulta.duracao_minutos
+        )
+
+        if inicio_novo < fim_existente and inicio_existente < fim_novo:
+            return True
+
+    return False
+
+
 def consulta_para_dict(consulta):
     """Converte uma consulta em dicionário para resposta JSON."""
     return {
@@ -72,6 +154,7 @@ def consulta_para_dict(consulta):
         "veterinario_id": consulta.veterinario_id,
         "data": consulta.data.isoformat() if consulta.data else None,
         "hora": consulta.hora,
+        "duracao_minutos": consulta.duracao_minutos,
         "motivo": consulta.motivo,
         "status": consulta.status,
     }
@@ -81,43 +164,48 @@ def existe_conflito_veterinario(
     veterinario_id,
     data_obj,
     hora_str,
+    duracao,
     ignorar_id=None,
 ):
-    """Verifica conflitos de horário para o veterinário."""
+    """Verifica sobreposição de consultas do veterinário."""
     query = Consulta.query.filter(
         Consulta.veterinario_id == veterinario_id,
         Consulta.data == data_obj,
-        Consulta.hora == hora_str,
         Consulta.status != "Cancelada",
     )
 
     if ignorar_id is not None:
         query = query.filter(Consulta.id != ignorar_id)
 
-    return query.first() is not None
+    consultas = query.all()
+
+    return existe_conflito_intervalo(consultas, hora_str, duracao)
 
 
 def existe_conflito_pet(
     pet_id,
     data_obj,
     hora_str,
+    duracao,
     ignorar_id=None,
 ):
-    """Verifica conflitos de horário para o pet."""
+    """Verifica sobreposição de consultas do pet."""
     query = Consulta.query.filter(
         Consulta.pet_id == pet_id,
         Consulta.data == data_obj,
-        Consulta.hora == hora_str,
         Consulta.status != "Cancelada",
     )
 
     if ignorar_id is not None:
         query = query.filter(Consulta.id != ignorar_id)
 
-    return query.first() is not None
+    consultas = query.all()
+
+    return existe_conflito_intervalo(consultas, hora_str, duracao)
 
 
 @consultas_bp.route("/consultas", methods=["POST"])
+@jwt_required()
 def cadastrar_consulta():
     dados = request.get_json()
 
@@ -129,6 +217,7 @@ def cadastrar_consulta():
     data_str = dados.get("data")
     hora_str = dados.get("hora")
     motivo = dados.get("motivo")
+    duracao = dados.get("duracao_minutos", 30)
 
     if (
         pet_id is None
@@ -147,7 +236,7 @@ def cadastrar_consulta():
 
     pet = db.session.get(Pet, pet_id)
 
-    if pet is None:
+    if pet is None or pet.usuario_id != usuario_atual_id():
         return jsonify({"erro": "Pet não encontrado"}), 404
 
     veterinario = db.session.get(Veterinario, veterinario_id)
@@ -174,16 +263,35 @@ def cadastrar_consulta():
             "erro": "Hora inválida. Use o formato HH:MM"
         }), 400
 
-    if existe_conflito_veterinario(
-        veterinario_id, data_obj, hora_formatada
+    if not inteiro_valido(duracao) or duracao not in DURACOES_PERMITIDAS:
+        return jsonify({
+            "erro": "Duração deve ser 30, 45 ou 60 minutos"
+        }), 400
+
+    if not veterinario_disponivel(
+        veterinario_id, data_obj, hora_formatada, duracao
     ):
         return jsonify({
-            "erro": "Veterinário já possui consulta agendada neste horário"
+            "erro": "Consulta fora da disponibilidade do veterinário"
+        }), 400
+
+    if hora_formatada is None:
+        return jsonify({
+            "erro": "Hora inválida. Use o formato HH:MM"
+        }), 400
+
+    if existe_conflito_veterinario(
+        veterinario_id, data_obj, hora_formatada, duracao
+    ):
+        return jsonify({
+            "erro": "Veterinário já possui consulta agendada"
         }), 409
 
-    if existe_conflito_pet(pet_id, data_obj, hora_formatada):
+    if existe_conflito_pet(
+        pet_id, data_obj, hora_formatada, duracao
+    ):
         return jsonify({
-            "erro": "Pet já possui consulta agendada neste horário"
+            "erro": "Pet já possui consulta agendada"
         }), 409
 
     nova_consulta = Consulta(
@@ -191,6 +299,7 @@ def cadastrar_consulta():
         veterinario_id=veterinario_id,
         data=data_obj,
         hora=hora_formatada,
+        duracao_minutos=duracao,
         motivo=motivo.strip() if isinstance(motivo, str) else motivo,
         status="Agendada",
     )
@@ -205,25 +314,30 @@ def cadastrar_consulta():
 
 
 @consultas_bp.route("/consultas", methods=["GET"])
+@jwt_required()
 def listar_consultas():
     pet_id = request.args.get("pet_id", type=int)
     veterinario_id = request.args.get("veterinario_id", type=int)
     data_filtro = request.args.get("data")
     status_filtro = request.args.get("status")
 
-    query = Consulta.query
+    query = (
+        Consulta.query
+        .join(Pet, Consulta.pet_id == Pet.id)
+        .filter(Pet.usuario_id == usuario_atual_id())
+    )
 
     if pet_id is not None:
-        query = query.filter_by(pet_id=pet_id)
+        query = query.filter(Consulta.pet_id == pet_id)
 
     if veterinario_id is not None:
-        query = query.filter_by(veterinario_id=veterinario_id)
+        query = query.filter(Consulta.veterinario_id == veterinario_id)
 
     if data_filtro:
         data_obj = converter_data(data_filtro)
 
         if data_obj:
-            query = query.filter_by(data=data_obj)
+            query = query.filter(Consulta.data == data_obj)
 
     if status_filtro:
         query = query.filter(
@@ -241,8 +355,9 @@ def listar_consultas():
 
 
 @consultas_bp.route("/consultas/<int:id>", methods=["GET"])
+@jwt_required()
 def buscar_consulta(id):
-    consulta = db.session.get(Consulta, id)
+    consulta = consulta_do_usuario(id, usuario_atual_id())
 
     if consulta is None:
         return jsonify({"erro": "Consulta não encontrada"}), 404
@@ -251,8 +366,9 @@ def buscar_consulta(id):
 
 
 @consultas_bp.route("/consultas/<int:id>", methods=["PUT"])
+@jwt_required()
 def atualizar_consulta(id):
-    consulta = db.session.get(Consulta, id)
+    consulta = consulta_do_usuario(id, usuario_atual_id())
 
     if consulta is None:
         return jsonify({"erro": "Consulta não encontrada"}), 404
@@ -268,6 +384,7 @@ def atualizar_consulta(id):
     nova_hora = consulta.hora
     novo_status = consulta.status
     novo_motivo = consulta.motivo
+    nova_duracao = consulta.duracao_minutos
 
     if "pet_id" in dados:
         if not inteiro_valido(dados["pet_id"]):
@@ -275,7 +392,12 @@ def atualizar_consulta(id):
                 "erro": "pet_id deve ser um número inteiro"
             }), 400
 
-        if db.session.get(Pet, dados["pet_id"]) is None:
+        novo_pet = db.session.get(Pet, dados["pet_id"])
+
+        if (
+            novo_pet is None
+            or novo_pet.usuario_id != usuario_atual_id()
+        ):
             return jsonify({"erro": "Pet não encontrado"}), 404
 
         novo_pet_id = dados["pet_id"]
@@ -313,6 +435,19 @@ def atualizar_consulta(id):
 
         nova_hora = hora_convertida
 
+    if "duracao_minutos" in dados:
+        duracao_validada = dados["duracao_minutos"]
+
+        if (
+            not inteiro_valido(duracao_validada)
+            or duracao_validada not in DURACOES_PERMITIDAS
+        ):
+            return jsonify({
+                "erro": "Duração deve ser 30, 45 ou 60 minutos"
+            }), 400
+
+        nova_duracao = duracao_validada
+
     if "motivo" in dados:
         novo_motivo = (
             dados["motivo"].strip()
@@ -339,24 +474,34 @@ def atualizar_consulta(id):
                 "erro": "Não são permitidas consultas aos domingos"
             }), 400
 
-        if existe_conflito_veterinario(
-            novo_vet_id, nova_data, nova_hora, ignorar_id=id
+        if not veterinario_disponivel(
+            novo_vet_id, nova_data, nova_hora, nova_duracao
         ):
             return jsonify({
-                "erro": "Veterinário já possui consulta agendada neste horário"
+                "erro": "Consulta fora da disponibilidade do veterinário"
+            }), 400
+
+        if existe_conflito_veterinario(
+            novo_vet_id, nova_data, nova_hora, nova_duracao,
+            ignorar_id=id
+        ):
+            return jsonify({
+                "erro": "Veterinário já possui consulta agendada"
             }), 409
 
         if existe_conflito_pet(
-            novo_pet_id, nova_data, nova_hora, ignorar_id=id
+            novo_pet_id, nova_data, nova_hora, nova_duracao,
+            ignorar_id=id
         ):
             return jsonify({
-                "erro": "Pet já possui consulta agendada neste horário"
+                "erro": "Pet já possui consulta agendada"
             }), 409
 
     consulta.pet_id = novo_pet_id
     consulta.veterinario_id = novo_vet_id
     consulta.data = nova_data
     consulta.hora = nova_hora
+    consulta.duracao_minutos = nova_duracao
     consulta.motivo = novo_motivo
     consulta.status = novo_status
 
@@ -372,8 +517,9 @@ def atualizar_consulta(id):
     "/consultas/<int:id>/remarcar",
     methods=["PUT", "PATCH"],
 )
+@jwt_required()
 def remarcar_consulta(id):
-    consulta = db.session.get(Consulta, id)
+    consulta = consulta_do_usuario(id, usuario_atual_id())
 
     if consulta is None:
         return jsonify({"erro": "Consulta não encontrada"}), 404
@@ -425,24 +571,36 @@ def remarcar_consulta(id):
 
         nova_hora = hora_convertida
 
+    if not veterinario_disponivel(
+        consulta.veterinario_id,
+        nova_data,
+        nova_hora,
+        consulta.duracao_minutos,
+    ):
+        return jsonify({
+            "erro": "Consulta fora da disponibilidade do veterinário"
+        }), 400
+
     if existe_conflito_veterinario(
         consulta.veterinario_id,
         nova_data,
         nova_hora,
+        consulta.duracao_minutos,
         ignorar_id=id,
     ):
         return jsonify({
-            "erro": "Veterinário já possui consulta agendada neste horário"
+            "erro": "Veterinário já possui consulta agendada"
         }), 409
 
     if existe_conflito_pet(
         consulta.pet_id,
         nova_data,
         nova_hora,
+        consulta.duracao_minutos,
         ignorar_id=id,
     ):
         return jsonify({
-            "erro": "Pet já possui consulta agendada neste horário"
+            "erro": "Pet já possui consulta agendada"
         }), 409
 
     consulta.data = nova_data
@@ -461,8 +619,9 @@ def remarcar_consulta(id):
     "/consultas/<int:id>/cancelar",
     methods=["PUT", "PATCH", "POST"],
 )
+@jwt_required()
 def cancelar_consulta(id):
-    consulta = db.session.get(Consulta, id)
+    consulta = consulta_do_usuario(id, usuario_atual_id())
 
     if consulta is None:
         return jsonify({"erro": "Consulta não encontrada"}), 404
@@ -480,8 +639,9 @@ def cancelar_consulta(id):
 
 
 @consultas_bp.route("/consultas/<int:id>", methods=["DELETE"])
+@jwt_required()
 def excluir_consulta(id):
-    consulta = db.session.get(Consulta, id)
+    consulta = consulta_do_usuario(id, usuario_atual_id())
 
     if consulta is None:
         return jsonify({"erro": "Consulta não encontrada"}), 404
