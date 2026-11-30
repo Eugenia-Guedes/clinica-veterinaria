@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 from extensions import db
 from models.usuario import Usuario
+from services.autorizacao import admin_required
 
 usuarios_bp = Blueprint('usuarios', __name__)
 EMAIL_RE = re.compile(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
@@ -50,6 +51,9 @@ def cadastrar_usuario():
     dados = corpo_json()
     if dados is None:
         return jsonify(erro='Envie um objeto JSON válido'), 400
+
+    if 'perfil' in dados:
+        return jsonify(erro='Campo perfil nao permitido no cadastro'), 400
     erro = validar(dados, obrigatorios=True)
     if erro:
         return jsonify(erro=erro), 400
@@ -81,14 +85,13 @@ def login():
 
 
 @usuarios_bp.get('/usuarios')
-@jwt_required()
+@admin_required()
 def listar_usuarios():
-    if usuario_atual() is None:
-        return jsonify(erro='Usuário não encontrado'), 404
-    # Demonstração acadêmica: em produção, restringir a administradores.
-    usuarios = db.session.query(Usuario).order_by(Usuario.id).all()
-    return jsonify([u.publico() for u in usuarios]), 200
+    tutores = Usuario.query.filter_by(
+        perfil="tutor"
+    ).order_by(Usuario.nome.asc()).all()
 
+    return jsonify([tutor.publico() for tutor in tutores]), 200
 
 @usuarios_bp.get('/usuarios/<int:id>')
 @jwt_required()

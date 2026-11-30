@@ -123,28 +123,40 @@ def cadastrar_pet():
 @jwt_required()
 def listar_pets():
     usuario_id = usuario_id_autenticado()
+    usuario = db.session.get(Usuario, usuario_id)
+
+    if usuario is None:
+        return jsonify([]), 200
 
     usuario_id_filtro = request.args.get("usuario_id", type=int)
 
-    # Impede consultar pets de outro tutor usando query string.
-    if (
-        usuario_id_filtro is not None
-        and usuario_id_filtro != usuario_id
-    ):
-        return jsonify({
-            "erro": "Nao e permitido consultar pets de outro tutor"
-        }), 403
+    if usuario.perfil == "admin":
+        consulta = Pet.query
 
-    pets = Pet.query.filter_by(
-        usuario_id=usuario_id
-    ).all()
+        if usuario_id_filtro is not None:
+            tutor = db.session.get(Usuario, usuario_id_filtro)
 
-    resultado = [
+            if tutor is None or tutor.perfil != "tutor":
+                return jsonify({"erro": "Tutor nao encontrado"}), 404
+
+            consulta = consulta.filter_by(usuario_id=usuario_id_filtro)
+    else:
+        if (
+            usuario_id_filtro is not None
+            and usuario_id_filtro != usuario_id
+        ):
+            return jsonify({
+                "erro": "Nao e permitido consultar pets de outro tutor"
+            }), 403
+
+        consulta = Pet.query.filter_by(usuario_id=usuario_id)
+
+    pets = consulta.order_by(Pet.nome.asc()).all()
+
+    return jsonify([
         pet_para_dict(pet)
         for pet in pets
-    ]
-
-    return jsonify(resultado), 200
+    ]), 200
 
 
 # ---------- GET /pets/<id> ----------

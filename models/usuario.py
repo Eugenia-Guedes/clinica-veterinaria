@@ -1,4 +1,5 @@
-from extensions import db
+﻿from extensions import db
+
 
 class Usuario(db.Model):
     __tablename__ = 'usuarios'
@@ -9,5 +10,17 @@ class Usuario(db.Model):
     telefone = db.Column(db.String(20), nullable=False)
     senha = db.Column(db.String(255), nullable=False)
 
+    perfil = db.Column(
+        db.String(20),
+        nullable=False,
+        default="tutor"
+    )
+
     def publico(self):
-        return {'id': self.id, 'nome': self.nome, 'email': self.email, 'telefone': self.telefone}
+        return {
+            'id': self.id,
+            'nome': self.nome,
+            'email': self.email,
+            'telefone': self.telefone,
+            'perfil': self.perfil
+        }

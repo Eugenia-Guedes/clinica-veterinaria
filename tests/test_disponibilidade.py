@@ -20,22 +20,53 @@ def client():
         db.drop_all()
 
 
-def criar_veterinario(
-    client,
-    nome="Dra. Laura",
-    especialidade="Clínica geral"
-):
-    """Cadastra um veterinário válido e devolve o id dele."""
+def autenticar_admin(client):
+    email_admin = "admin.vet@teste.com"
+
+    from models.usuario import Usuario
+
+    with client.application.app_context():
+        administrador = Usuario.query.filter_by(email=email_admin).first()
+
+        if administrador is None:
+            resposta = client.post("/usuarios", json={
+                "nome": "Administrador Teste",
+                "email": email_admin,
+                "telefone": "83999999999",
+                "senha": "AdminTeste123",
+            })
+            assert resposta.status_code == 201, resposta.get_json()
+            administrador = Usuario.query.filter_by(email=email_admin).first()
+
+        administrador.perfil = "admin"
+        db.session.commit()
+
+    resposta_login = client.post("/login", json={
+        "email": email_admin,
+        "senha": "AdminTeste123",
+    })
+    assert resposta_login.status_code == 200, resposta_login.get_json()
+
+    token = resposta_login.get_json()["access_token"]
+    client.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {token}"
+
+
+def criar_veterinario(client, nome="Dra. Laura", especialidade="Clinica Geral"):
+    autenticar_admin(client)
+
     resposta = client.post("/veterinarios", json={
         "nome": nome,
         "especialidade": especialidade,
     })
-    assert resposta.status_code == 201
-    return resposta.json["veterinario"]["id"]
+
+    assert resposta.status_code == 201, resposta.get_json()
+    return resposta.get_json()["veterinario"]["id"]
 
 
 def criar_disponibilidade(client, veterinario_id, **campos):
-    """Cadastra uma disponibilidade com dados padrão. Qualquer campo pode ser trocado."""
+    """Cadastra uma disponibilidade com dados padr?o."""
+    autenticar_admin(client)
+
     dados = {
         "veterinario_id": veterinario_id,
         "dia_semana": "segunda",
@@ -75,6 +106,7 @@ def test_criar_normaliza_dia_com_acento_e_hora_sem_zero(client):
 
 
 def test_criar_sem_dados_retorna_400(client):
+    autenticar_admin(client)
     resposta = client.post("/disponibilidade", json={})
 
     assert resposta.status_code == 400
@@ -254,6 +286,7 @@ def test_atualizar_para_veterinario_inexistente_retorna_404(client):
 
 
 def test_atualizar_id_inexistente_retorna_404(client):
+    autenticar_admin(client)
     resposta = client.put("/disponibilidade/999", json={"hora_fim": "18:00"})
 
     assert resposta.status_code == 404
@@ -272,6 +305,7 @@ def test_excluir_disponibilidade(client):
 
 
 def test_excluir_id_inexistente_retorna_404(client):
+    autenticar_admin(client)
     resposta = client.delete("/disponibilidade/999")
 
     assert resposta.status_code == 404
@@ -368,3 +402,170 @@ def test_verificar_disponibilidade_no_domingo_retorna_indisponivel(client):
 
     assert resposta.status_code == 200
     assert resposta.json["disponivel"] is False
+
+
+# ---------- SEGURAN?A: AUTENTICA??O ADMINISTRATIVA ----------
+
+def test_post_sem_token_retorna_401(client):
+    vet_id = criar_veterinario(client)
+    cliente_anonimo = client.application.test_client()
+
+    resposta = cliente_anonimo.post("/disponibilidade", json={
+        "veterinario_id": vet_id,
+        "dia_semana": "segunda",
+        "hora_inicio": "08:00",
+        "hora_fim": "12:00",
+    })
+
+    assert resposta.status_code == 401
+
+
+def test_put_sem_token_retorna_401(client):
+    vet_id = criar_veterinario(client)
+    disponibilidade_id = criar_disponibilidade(
+        client, vet_id
+    ).json["disponibilidade"]["id"]
+
+    cliente_anonimo = client.application.test_client()
+    resposta = cliente_anonimo.put(
+        f"/disponibilidade/{disponibilidade_id}",
+        json={"hora_fim": "18:00"},
+    )
+
+    assert resposta.status_code == 401
+
+
+def test_delete_sem_token_retorna_401(client):
+    vet_id = criar_veterinario(client)
+    disponibilidade_id = criar_disponibilidade(
+        client, vet_id
+    ).json["disponibilidade"]["id"]
+
+    cliente_anonimo = client.application.test_client()
+    resposta = cliente_anonimo.delete(
+        f"/disponibilidade/{disponibilidade_id}"
+    )
+
+    assert resposta.status_code == 401
+
+
+# ---------- PROTEÇÃO CONTRA CONSULTAS FUTURAS ----------
+
+def criar_consulta_futura_teste(
+    client,
+    veterinario_id,
+    hora="09:00",
+    status="Agendada",
+    duracao=30,
+):
+    from datetime import date, timedelta
+    from models.consulta import Consulta
+
+    resposta = client.post("/usuarios", json={
+        "nome": "Tutor Protecao",
+        "email": "tutor.protecao@teste.com",
+        "telefone": "83999999999",
+        "senha": "TutorTeste123",
+    })
+    assert resposta.status_code == 201, resposta.get_json()
+    tutor_id = resposta.json["usuario"]["id"]
+
+    login = client.post("/login", json={
+        "email": "tutor.protecao@teste.com",
+        "senha": "TutorTeste123",
+    })
+    assert login.status_code == 200, login.get_json()
+
+    headers = {
+        "Authorization": f"Bearer {login.json['access_token']}"
+    }
+
+    resposta_pet = client.post("/pets", json={
+        "nome": "Rex Protecao",
+        "especie": "Cachorro",
+        "raca": "Labrador",
+        "sexo": "Macho",
+        "data_nascimento": "2023-01-15",
+        "usuario_id": tutor_id,
+    }, headers=headers)
+    assert resposta_pet.status_code == 201, resposta_pet.get_json()
+    pet_id = resposta_pet.json["pet"]["id"]
+
+    dias_ate_segunda = (0 - date.today().weekday()) % 7 or 7
+    data_futura = date.today() + timedelta(days=dias_ate_segunda)
+
+    with client.application.app_context():
+        consulta = Consulta(
+            pet_id=pet_id,
+            veterinario_id=veterinario_id,
+            data=data_futura,
+            hora=hora,
+            duracao_minutos=duracao,
+            motivo="Teste de proteção da disponibilidade",
+            status=status,
+        )
+        db.session.add(consulta)
+        db.session.commit()
+        return consulta.id
+
+
+def test_impedir_exclusao_com_consulta_futura(client):
+    vet_id = criar_veterinario(client)
+    disponibilidade = criar_disponibilidade(client, vet_id)
+    disponibilidade_id = disponibilidade.json["disponibilidade"]["id"]
+
+    criar_consulta_futura_teste(client, vet_id)
+
+    resposta = client.delete(
+        f"/disponibilidade/{disponibilidade_id}"
+    )
+
+    assert resposta.status_code == 409
+
+
+def test_impedir_edicao_que_deixa_consulta_futura_sem_cobertura(client):
+    vet_id = criar_veterinario(client)
+    disponibilidade = criar_disponibilidade(client, vet_id)
+    disponibilidade_id = disponibilidade.json["disponibilidade"]["id"]
+
+    criar_consulta_futura_teste(client, vet_id, hora="09:00")
+
+    resposta = client.put(
+        f"/disponibilidade/{disponibilidade_id}",
+        json={"hora_inicio": "10:00"},
+    )
+
+    assert resposta.status_code == 409
+
+
+def test_permitir_edicao_que_mantem_consulta_futura_coberta(client):
+    vet_id = criar_veterinario(client)
+    disponibilidade = criar_disponibilidade(client, vet_id)
+    disponibilidade_id = disponibilidade.json["disponibilidade"]["id"]
+
+    criar_consulta_futura_teste(client, vet_id, hora="09:00")
+
+    resposta = client.put(
+        f"/disponibilidade/{disponibilidade_id}",
+        json={"hora_fim": "13:00"},
+    )
+
+    assert resposta.status_code == 200
+
+
+def test_permitir_exclusao_com_consulta_cancelada(client):
+    vet_id = criar_veterinario(client)
+    disponibilidade = criar_disponibilidade(client, vet_id)
+    disponibilidade_id = disponibilidade.json["disponibilidade"]["id"]
+
+    criar_consulta_futura_teste(
+        client,
+        vet_id,
+        status="Cancelada",
+    )
+
+    resposta = client.delete(
+        f"/disponibilidade/{disponibilidade_id}"
+    )
+
+    assert resposta.status_code == 200

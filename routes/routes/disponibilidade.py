@@ -1,13 +1,15 @@
 
 import unicodedata
-from datetime import datetime
+from datetime import date, datetime
 
 from flask import Blueprint, jsonify, request
 from sqlalchemy.exc import SQLAlchemyError
 
 from extensions import db
+from models.consulta import Consulta
 from models.disponibilidade import Disponibilidade
 from models.veterinario import Veterinario
+from services.autorizacao import admin_required
 
 
 disponibilidade_bp = Blueprint("disponibilidade", __name__)
@@ -157,7 +159,74 @@ def salvar_alteracao():
         return False
 
 
+def existe_consulta_futura_sem_cobertura(
+    veterinario_id,
+    dia_semana,
+    disponibilidade_id,
+    nova_disponibilidade=None,
+):
+    """Verifica se a alteração deixa consultas futuras sem horário disponível."""
+    consultas = Consulta.query.filter(
+        Consulta.veterinario_id == veterinario_id,
+        Consulta.data >= date.today(),
+        Consulta.status.in_(("Agendada", "Remarcada")),
+    ).all()
+
+    periodos = Disponibilidade.query.filter_by(
+        veterinario_id=veterinario_id,
+        dia_semana=dia_semana,
+    ).filter(
+        Disponibilidade.id != disponibilidade_id
+    ).all()
+
+    horarios = [
+        (
+            datetime.strptime(periodo.hora_inicio, "%H:%M").hour * 60
+            + datetime.strptime(periodo.hora_inicio, "%H:%M").minute,
+            datetime.strptime(periodo.hora_fim, "%H:%M").hour * 60
+            + datetime.strptime(periodo.hora_fim, "%H:%M").minute,
+        )
+        for periodo in periodos
+    ]
+
+    if nova_disponibilidade is not None:
+        novo_veterinario_id, novo_dia, nova_inicio, nova_fim = nova_disponibilidade
+
+        if (
+            novo_veterinario_id == veterinario_id
+            and novo_dia == dia_semana
+        ):
+            inicio = datetime.strptime(nova_inicio, "%H:%M")
+            fim = datetime.strptime(nova_fim, "%H:%M")
+            horarios.append((
+                inicio.hour * 60 + inicio.minute,
+                fim.hour * 60 + fim.minute,
+            ))
+
+    for consulta in consultas:
+        if DIAS_SEMANA[consulta.data.weekday()] != dia_semana:
+            continue
+
+        if isinstance(consulta.hora, str):
+            horario = datetime.strptime(consulta.hora, "%H:%M")
+        else:
+            horario = consulta.hora
+
+        inicio_consulta = horario.hour * 60 + horario.minute
+        fim_consulta = inicio_consulta + consulta.duracao_minutos
+
+        if not any(
+            inicio_consulta >= inicio_periodo
+            and fim_consulta <= fim_periodo
+            for inicio_periodo, fim_periodo in horarios
+        ):
+            return True
+
+    return False
+
+
 @disponibilidade_bp.route("/disponibilidade", methods=["POST"])
+@admin_required()
 def cadastrar_disponibilidade():
     dados = request.get_json(silent=True)
 
@@ -236,6 +305,7 @@ def buscar_disponibilidade(id):
 
 
 @disponibilidade_bp.route("/disponibilidade/<int:id>", methods=["PUT"])
+@admin_required()
 def atualizar_disponibilidade(id):
     disponibilidade = db.session.get(Disponibilidade, id)
 
@@ -275,8 +345,30 @@ def atualizar_disponibilidade(id):
     if erro:
         return jsonify({"erro": erro}), status
 
+    dia_normalizado = normalizar_dia(dia_semana)
+    inicio_normalizado = normalizar_hora(hora_inicio)
+    fim_normalizado = normalizar_hora(hora_fim)
+
+    if existe_consulta_futura_sem_cobertura(
+        disponibilidade.veterinario_id,
+        disponibilidade.dia_semana,
+        id,
+        (
+            veterinario_id,
+            dia_normalizado,
+            inicio_normalizado,
+            fim_normalizado,
+        ),
+    ):
+        return jsonify({
+            "erro": (
+                "A alteração deixaria consultas futuras fora "
+                "da disponibilidade do veterinário"
+            )
+        }), 409
+
     disponibilidade.veterinario_id = veterinario_id
-    disponibilidade.dia_semana = normalizar_dia(dia_semana)
+    disponibilidade.dia_semana = dia_normalizado
     disponibilidade.hora_inicio = normalizar_hora(hora_inicio)
     disponibilidade.hora_fim = normalizar_hora(hora_fim)
 
@@ -290,11 +382,24 @@ def atualizar_disponibilidade(id):
 
 
 @disponibilidade_bp.route("/disponibilidade/<int:id>", methods=["DELETE"])
+@admin_required()
 def excluir_disponibilidade(id):
     disponibilidade = db.session.get(Disponibilidade, id)
 
     if disponibilidade is None:
         return jsonify({"erro": "Disponibilidade não encontrada"}), 404
+
+    if existe_consulta_futura_sem_cobertura(
+        disponibilidade.veterinario_id,
+        disponibilidade.dia_semana,
+        id,
+    ):
+        return jsonify({
+            "erro": (
+                "A exclusão deixaria consultas futuras fora "
+                "da disponibilidade do veterinário"
+            )
+        }), 409
 
     db.session.delete(disponibilidade)
 
@@ -311,6 +416,7 @@ def verificar_disponibilidade():
     veterinario_id = request.args.get("veterinario_id", type=int)
     data = request.args.get("data")
     hora = request.args.get("hora")
+    duracao_param = request.args.get("duracao_minutos")
 
     if veterinario_id is None or not data or not hora:
         return jsonify({
@@ -323,9 +429,16 @@ def verificar_disponibilidade():
     try:
         data_consulta = datetime.strptime(data, "%Y-%m-%d")
         hora_consulta = datetime.strptime(hora, "%H:%M")
+
+        duracao = 30 if duracao_param is None else int(duracao_param)
     except (ValueError, TypeError):
         return jsonify({
-            "erro": "Data deve estar no formato AAAA-MM-DD e hora no formato HH:MM"
+            "erro": "Data, hora ou duração inválida"
+        }), 400
+
+    if duracao not in (30, 45, 60):
+        return jsonify({
+            "erro": "A duração deve ser 30, 45 ou 60 minutos"
         }), 400
 
     if data_consulta.weekday() == 6:
@@ -338,21 +451,52 @@ def verificar_disponibilidade():
         return jsonify({"erro": "Veterinário não encontrado"}), 404
 
     dia_semana = DIAS_SEMANA[data_consulta.weekday()]
-    hora_formatada = hora_consulta.strftime("%H:%M")
+    inicio_consulta = hora_consulta.hour * 60 + hora_consulta.minute
+    fim_consulta = inicio_consulta + duracao
 
     disponibilidades = Disponibilidade.query.filter_by(
         veterinario_id=veterinario_id,
         dia_semana=dia_semana,
     ).all()
 
-    for item in disponibilidades:
-        if item.hora_inicio <= hora_formatada < item.hora_fim:
+    horario_dentro_expediente = any(
+        inicio_consulta >= (
+            datetime.strptime(item.hora_inicio, "%H:%M").hour * 60
+            + datetime.strptime(item.hora_inicio, "%H:%M").minute
+        )
+        and fim_consulta <= (
+            datetime.strptime(item.hora_fim, "%H:%M").hour * 60
+            + datetime.strptime(item.hora_fim, "%H:%M").minute
+        )
+        for item in disponibilidades
+    )
+
+    if not horario_dentro_expediente:
+        return jsonify({
+            "disponivel": False,
+            "mensagem": "A consulta não cabe integralmente na disponibilidade",
+        }), 200
+
+    consultas_ativas = Consulta.query.filter(
+        Consulta.veterinario_id == veterinario_id,
+        Consulta.data == data_consulta.date(),
+        Consulta.status != "Cancelada",
+    ).all()
+
+    for consulta in consultas_ativas:
+        horario_existente = datetime.strptime(consulta.hora, "%H:%M")
+        inicio_existente = (
+            horario_existente.hour * 60 + horario_existente.minute
+        )
+        fim_existente = inicio_existente + consulta.duracao_minutos
+
+        if inicio_consulta < fim_existente and inicio_existente < fim_consulta:
             return jsonify({
-                "disponivel": True,
-                "mensagem": "Horário disponível",
+                "disponivel": False,
+                "mensagem": "O horário já está ocupado",
             }), 200
 
     return jsonify({
-        "disponivel": False,
-        "mensagem": "Horário não disponível",
+        "disponivel": True,
+        "mensagem": "Horário disponível",
     }), 200

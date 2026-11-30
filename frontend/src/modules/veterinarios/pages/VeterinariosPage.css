@@ -1,0 +1,185 @@
+﻿.veterinarios-page {
+  display: grid;
+  gap: 22px;
+  color: #29453d;
+}
+
+.vet-page-header,
+.vet-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.vet-page-header h1 {
+  margin: 0 0 7px;
+}
+
+.vet-page-header p {
+  margin: 0;
+  color: #71817b;
+  font-size: 13px;
+}
+
+.vet-panel {
+  padding: 24px;
+  border: 1px solid #e5ece8;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.vet-toolbar {
+  margin-bottom: 20px;
+  font-size: 13px;
+}
+
+.vet-toolbar input,
+.vet-modal input {
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid #dfe8e2;
+  border-radius: 7px;
+  font: inherit;
+}
+
+.vet-toolbar input {
+  width: min(100%, 380px);
+}
+
+.vet-primary {
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 7px;
+  background: #176b5b;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vet-primary:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.vet-table-wrapper {
+  overflow-x: auto;
+}
+
+.vet-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.vet-table th {
+  padding: 13px;
+  background: #f8faf9;
+  color: #71817b;
+  font-size: 11px;
+}
+
+.vet-table td {
+  padding: 14px 13px;
+  border-bottom: 1px solid #edf1ee;
+  font-size: 13px;
+}
+
+.vet-actions,
+.vet-modal-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.vet-actions button,
+.vet-error button,
+.vet-modal-actions button {
+  padding: 8px 11px;
+  border: 1px solid #dfe8e2;
+  border-radius: 6px;
+  background: white;
+  color: #356b58;
+  cursor: pointer;
+}
+
+.vet-actions .vet-danger {
+  color: #a13f35;
+  border-color: #f0d9d5;
+}
+
+.vet-actions button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.vet-feedback,
+.vet-empty {
+  padding: 25px 0;
+  color: #71817b;
+  font-size: 13px;
+}
+
+.vet-empty {
+  text-align: center;
+}
+
+.vet-error {
+  padding: 12px;
+  border-radius: 7px;
+  background: #fff2f0;
+  color: #a13f35;
+  font-size: 12px;
+}
+
+.vet-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(20 40 33 / 42%);
+}
+
+.vet-modal {
+  width: 100%;
+  max-width: 470px;
+  padding: 26px;
+  border-radius: 12px;
+  background: white;
+}
+
+.vet-modal h2 {
+  margin-top: 0;
+}
+
+.vet-modal form {
+  display: grid;
+  gap: 10px;
+}
+
+.vet-modal label {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.vet-modal-actions {
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+@media (max-width: 650px) {
+  .vet-page-header,
+  .vet-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .vet-toolbar input {
+    width: 100%;
+  }
+
+  .vet-panel {
+    padding: 16px;
+  }
+}

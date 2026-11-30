@@ -1,4 +1,4 @@
-import pytest
+﻿import pytest
 from app import create_app
 from extensions import db
 
@@ -26,7 +26,7 @@ def test_cadastro_login_e_permissoes(client):
     assert client.post('/login', json={'email': 'maria@teste.com', 'senha': 'errada'}).status_code == 401
     assert client.get('/usuarios').status_code == 401
     headers = auth(client)
-    assert client.get('/usuarios', headers=headers).status_code == 200
+    assert client.get('/usuarios', headers=headers).status_code == 403
     id = r.json['usuario']['id']
     assert client.get(f'/usuarios/{id}', headers=headers).status_code == 200
     assert client.put(f'/usuarios/{id}', headers=headers, json={'nome': 'Maria Nova'}).json['usuario']['nome'] == 'Maria Nova'
@@ -39,3 +39,21 @@ def test_validacoes(client):
     headers = auth(client)
     assert client.put(f"/usuarios/{r.json['usuario']['id']}", headers=headers, json={'senha': '123'}).status_code == 400
     assert client.get('/usuarios/999', headers=headers).status_code == 403
+
+def test_cadastro_nao_permite_perfil_admin(client):
+    resposta = client.post('/usuarios', json={
+        'nome': 'Mariana Oliveira Santos',
+        'email': 'mariana.oliveira@petcare.com.br',
+        'telefone': '83987654321',
+        'senha': 'Mariana@2026Segura',
+        'perfil': 'admin'
+    })
+
+    assert resposta.status_code == 400
+
+    login = client.post('/login', json={
+        'email': 'mariana.oliveira@petcare.com.br',
+        'senha': 'Mariana@2026Segura'
+    })
+
+    assert login.status_code == 401

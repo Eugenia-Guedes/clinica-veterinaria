@@ -6,6 +6,8 @@ from models.veterinario import Veterinario
 from models.consulta import Consulta
 from models.disponibilidade import Disponibilidade
 
+from services.autorizacao import admin_required
+
 
 veterinarios_bp = Blueprint("veterinarios", __name__)
 
@@ -83,6 +85,7 @@ def serializar_veterinario(veterinario):
 # ==========================================================
 
 @veterinarios_bp.route("/veterinarios", methods=["POST"])
+@admin_required()
 def cadastrar_veterinario():
 
     dados = request.get_json(silent=True)
@@ -184,6 +187,7 @@ def buscar_veterinario(id):
 # ==========================================================
 
 @veterinarios_bp.route("/veterinarios/<int:id>", methods=["PUT"])
+@admin_required()
 def atualizar_veterinario(id):
 
     dados = request.get_json(silent=True)
@@ -240,6 +244,7 @@ def atualizar_veterinario(id):
 # ==========================================================
 
 @veterinarios_bp.route("/veterinarios/<int:id>", methods=["DELETE"])
+@admin_required()
 def excluir_veterinario(id):
 
     try:

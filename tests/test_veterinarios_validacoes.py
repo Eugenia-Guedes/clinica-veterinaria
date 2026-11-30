@@ -6,7 +6,7 @@ from models.disponibilidade import Disponibilidade
 
 
 # Os testes abaixo complementam tests/test_veterinarios.py.
-# A fixture "client" (e "app") vem de tests/conftest.py.
+# A fixture "admin_client" (e "app") vem de tests/conftest.py.
 
 LIMITE_NOME = 100
 LIMITE_ESPECIALIDADE = 60
@@ -14,9 +14,9 @@ LIMITE_ESPECIALIDADE = 60
 
 # ---------- FUNÇÕES AUXILIARES ----------
 
-def criar_veterinario(client):
+def criar_veterinario(admin_client):
     """Cadastra um veterinário e retorna seu ID."""
-    resposta = client.post(
+    resposta = admin_client.post(
         "/veterinarios",
         json={
             "nome": "Dra. Laura",
@@ -31,8 +31,8 @@ def criar_veterinario(client):
 
 # ---------- CADASTRO: TAMANHO DOS CAMPOS ----------
 
-def test_criar_veterinario_nome_acima_do_limite_retorna_400(client):
-    resposta = client.post(
+def test_criar_veterinario_nome_acima_do_limite_retorna_400(admin_client):
+    resposta = admin_client.post(
         "/veterinarios",
         json={
             "nome": "a" * (LIMITE_NOME + 1),
@@ -44,8 +44,8 @@ def test_criar_veterinario_nome_acima_do_limite_retorna_400(client):
     assert "nome" in resposta.json["erro"]
 
 
-def test_criar_veterinario_especialidade_acima_do_limite_retorna_400(client):
-    resposta = client.post(
+def test_criar_veterinario_especialidade_acima_do_limite_retorna_400(admin_client):
+    resposta = admin_client.post(
         "/veterinarios",
         json={
             "nome": "Dra. Laura",
@@ -57,8 +57,8 @@ def test_criar_veterinario_especialidade_acima_do_limite_retorna_400(client):
     assert "especialidade" in resposta.json["erro"]
 
 
-def test_criar_veterinario_com_campos_no_limite_exato(client):
-    resposta = client.post(
+def test_criar_veterinario_com_campos_no_limite_exato(admin_client):
+    resposta = admin_client.post(
         "/veterinarios",
         json={
             "nome": "a" * LIMITE_NOME,
@@ -73,9 +73,9 @@ def test_criar_veterinario_com_campos_no_limite_exato(client):
 
 @pytest.mark.parametrize("valor_invalido", [123, None, ["Dra. Laura"], True])
 def test_criar_veterinario_nome_com_tipo_invalido_retorna_400(
-    client, valor_invalido
+    admin_client, valor_invalido
 ):
-    resposta = client.post(
+    resposta = admin_client.post(
         "/veterinarios",
         json={
             "nome": valor_invalido,
@@ -88,9 +88,9 @@ def test_criar_veterinario_nome_com_tipo_invalido_retorna_400(
 
 @pytest.mark.parametrize("valor_invalido", [123, None, ["Cirurgia"], True])
 def test_criar_veterinario_especialidade_com_tipo_invalido_retorna_400(
-    client, valor_invalido
+    admin_client, valor_invalido
 ):
-    resposta = client.post(
+    resposta = admin_client.post(
         "/veterinarios",
         json={
             "nome": "Dra. Laura",
@@ -101,8 +101,8 @@ def test_criar_veterinario_especialidade_com_tipo_invalido_retorna_400(
     assert resposta.status_code == 400
 
 
-def test_criar_veterinario_sem_corpo_json_retorna_400(client):
-    resposta = client.post(
+def test_criar_veterinario_sem_corpo_json_retorna_400(admin_client):
+    resposta = admin_client.post(
         "/veterinarios",
         data="isto nao e json",
         content_type="text/plain",
@@ -111,14 +111,14 @@ def test_criar_veterinario_sem_corpo_json_retorna_400(client):
     assert resposta.status_code == 400
 
 
-def test_criar_veterinario_com_json_que_nao_e_objeto_retorna_400(client):
-    resposta = client.post("/veterinarios", json=["Dra. Laura"])
+def test_criar_veterinario_com_json_que_nao_e_objeto_retorna_400(admin_client):
+    resposta = admin_client.post("/veterinarios", json=["Dra. Laura"])
 
     assert resposta.status_code == 400
 
 
-def test_criar_veterinario_remove_espacos_das_pontas(client):
-    resposta = client.post(
+def test_criar_veterinario_remove_espacos_das_pontas(admin_client):
+    resposta = admin_client.post(
         "/veterinarios",
         json={
             "nome": "  Dra. Laura  ",
@@ -133,10 +133,10 @@ def test_criar_veterinario_remove_espacos_das_pontas(client):
 
 # ---------- ATUALIZAÇÃO: DADOS INVÁLIDOS ----------
 
-def test_atualizar_nome_acima_do_limite_retorna_400(client):
-    veterinario_id = criar_veterinario(client)
+def test_atualizar_nome_acima_do_limite_retorna_400(admin_client):
+    veterinario_id = criar_veterinario(admin_client)
 
-    resposta = client.put(
+    resposta = admin_client.put(
         f"/veterinarios/{veterinario_id}",
         json={"nome": "a" * (LIMITE_NOME + 1)},
     )
@@ -144,10 +144,10 @@ def test_atualizar_nome_acima_do_limite_retorna_400(client):
     assert resposta.status_code == 400
 
 
-def test_atualizar_com_tipo_invalido_retorna_400(client):
-    veterinario_id = criar_veterinario(client)
+def test_atualizar_com_tipo_invalido_retorna_400(admin_client):
+    veterinario_id = criar_veterinario(admin_client)
 
-    resposta = client.put(
+    resposta = admin_client.put(
         f"/veterinarios/{veterinario_id}",
         json={"nome": 123},
     )
@@ -155,10 +155,10 @@ def test_atualizar_com_tipo_invalido_retorna_400(client):
     assert resposta.status_code == 400
 
 
-def test_atualizacao_invalida_preserva_os_dados(client):
-    veterinario_id = criar_veterinario(client)
+def test_atualizacao_invalida_preserva_os_dados(admin_client):
+    veterinario_id = criar_veterinario(admin_client)
 
-    client.put(
+    admin_client.put(
         f"/veterinarios/{veterinario_id}",
         json={
             "nome": "Dra. Ana",
@@ -166,7 +166,7 @@ def test_atualizacao_invalida_preserva_os_dados(client):
         },
     )
 
-    resposta = client.get(f"/veterinarios/{veterinario_id}")
+    resposta = admin_client.get(f"/veterinarios/{veterinario_id}")
 
     assert resposta.json["nome"] == "Dra. Laura"
     assert resposta.json["especialidade"] == "Clínica geral"
@@ -174,16 +174,16 @@ def test_atualizacao_invalida_preserva_os_dados(client):
 
 # ---------- IDENTIFICADOR INVÁLIDO ----------
 
-def test_buscar_id_nao_numerico_retorna_404(client):
-    resposta = client.get("/veterinarios/abc")
+def test_buscar_id_nao_numerico_retorna_404(admin_client):
+    resposta = admin_client.get("/veterinarios/abc")
 
     assert resposta.status_code == 404
 
 
 # ---------- EXCLUSÃO E INTEGRIDADE ----------
 
-def test_excluir_veterinario_somente_apos_remover_disponibilidade(client, app):
-    veterinario_id = criar_veterinario(client)
+def test_excluir_veterinario_somente_apos_remover_disponibilidade(admin_client, app):
+    veterinario_id = criar_veterinario(admin_client)
 
     # A disponibilidade é criada direto no banco para que ela seja
     # a única causa do bloqueio, sem depender das regras de consultas.
@@ -198,7 +198,7 @@ def test_excluir_veterinario_somente_apos_remover_disponibilidade(client, app):
         db.session.commit()
         disponibilidade_id = disponibilidade.id
 
-    bloqueada = client.delete(f"/veterinarios/{veterinario_id}")
+    bloqueada = admin_client.delete(f"/veterinarios/{veterinario_id}")
 
     assert bloqueada.status_code == 409
 
@@ -206,13 +206,13 @@ def test_excluir_veterinario_somente_apos_remover_disponibilidade(client, app):
         db.session.delete(db.session.get(Disponibilidade, disponibilidade_id))
         db.session.commit()
 
-    liberada = client.delete(f"/veterinarios/{veterinario_id}")
+    liberada = admin_client.delete(f"/veterinarios/{veterinario_id}")
 
     assert liberada.status_code == 200
 
 
-def test_excluir_com_conflito_de_integridade_retorna_409(client, monkeypatch):
-    veterinario_id = criar_veterinario(client)
+def test_excluir_com_conflito_de_integridade_retorna_409(admin_client, monkeypatch):
+    veterinario_id = criar_veterinario(admin_client)
 
     def commit_com_conflito():
         raise IntegrityError("DELETE", {}, Exception("FOREIGN KEY failed"))
@@ -220,6 +220,6 @@ def test_excluir_com_conflito_de_integridade_retorna_409(client, monkeypatch):
     # Simula a chave estrangeira barrando a exclusão no commit.
     monkeypatch.setattr(db.session, "commit", commit_com_conflito)
 
-    resposta = client.delete(f"/veterinarios/{veterinario_id}")
+    resposta = admin_client.delete(f"/veterinarios/{veterinario_id}")
 
     assert resposta.status_code == 409

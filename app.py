@@ -3,6 +3,7 @@ from datetime import timedelta
 
 from flask import Flask, jsonify, render_template, send_from_directory
 from flask_cors import CORS
+from werkzeug.exceptions import HTTPException
 
 from extensions import db, jwt
 
@@ -57,6 +58,24 @@ def create_app(config=None):
     app.register_blueprint(disponibilidade_bp)
     app.register_blueprint(pets_bp)
     app.register_blueprint(consultas_bp)
+
+    # Tratamento global de erros HTTP
+    @app.errorhandler(HTTPException)
+    def tratar_erro_http(error):
+        resposta = error.get_response()
+        resposta.data = jsonify({
+            "erro": error.description
+        }).get_data()
+        resposta.content_type = "application/json"
+        return resposta
+
+    # Tratamento de erros internos inesperados
+    @app.errorhandler(Exception)
+    def tratar_erro_interno(error):
+        app.logger.exception("Erro interno não tratado")
+        return jsonify({
+            "erro": "Erro interno do servidor"
+        }), 500
 
     @app.get("/")
     def inicio():

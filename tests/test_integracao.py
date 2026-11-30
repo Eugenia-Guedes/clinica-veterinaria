@@ -1,26 +1,4 @@
-﻿import pytest
-
-from app import create_app
-from extensions import db
-
-
-@pytest.fixture
-def client():
-    app = create_app({
-        "TESTING": True,
-        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
-        "JWT_SECRET_KEY": "chave-segura-exclusiva-para-testes-integracao-2026",
-    })
-
-    with app.test_client() as client:
-        yield client
-
-    with app.app_context():
-        db.session.remove()
-        db.drop_all()
-
-
-def test_fluxo_usuario_login_pet(client):
+﻿def test_fluxo_usuario_login_pet(client):
     # 1. Cadastrar um usuÃ¡rio
     resposta_usuario = client.post("/usuarios", json={
         "nome": "Maria Silva",
@@ -94,7 +72,7 @@ def test_fluxo_usuario_login_pet(client):
     )
 
 
-def test_fluxo_completo_agendamento_consulta(client):
+def test_fluxo_completo_agendamento_consulta(client, admin_client):
 
     # 1. Cadastrar usuÃ¡rio
     resposta_usuario = client.post("/usuarios", json={
@@ -133,7 +111,7 @@ def test_fluxo_completo_agendamento_consulta(client):
     pet_id = resposta_pet.json["pet"]["id"]
 
     # 3. Cadastrar veterinÃ¡rio
-    resposta_veterinario = client.post("/veterinarios", json={
+    resposta_veterinario = admin_client.post("/veterinarios", json={
         "nome": "Dra. Ana Costa",
         "especialidade": "ClÃ­nica Geral"
     })
@@ -142,7 +120,7 @@ def test_fluxo_completo_agendamento_consulta(client):
     veterinario_id = resposta_veterinario.json["veterinario"]["id"]
 
     # 4. Cadastrar disponibilidade
-    resposta_disponibilidade = client.post("/disponibilidade", json={
+    resposta_disponibilidade = admin_client.post("/disponibilidade", json={
         "veterinario_id": veterinario_id,
         "dia_semana": "segunda",
         "hora_inicio": "08:00",

@@ -99,41 +99,61 @@ def criar_pet(client, usuario_id, nome="Rex", **campos):
     return resposta.json["pet"]["id"]
 
 
-def criar_veterinario(
-    client,
-    nome="Dra. Laura",
-    especialidade="Cl?nica Geral",
-):
+def criar_veterinario(client, nome="Dra. Laura", especialidade="Clinica Geral"):
+    email_admin = "admin.vet@teste.com"
+
+    from models.usuario import Usuario
+
+    administrador = Usuario.query.filter_by(email=email_admin).first()
+
+    if administrador is None:
+        resposta = client.post("/usuarios", json={
+            "nome": "Administrador Teste",
+            "email": email_admin,
+            "telefone": "83999999999",
+            "senha": "AdminTeste123",
+        })
+        assert resposta.status_code == 201, resposta.get_json()
+
+        administrador = Usuario.query.filter_by(email=email_admin).first()
+
+    administrador.perfil = "admin"
+    from extensions import db
+    db.session.commit()
+
+    resposta_login = client.post("/login", json={
+        "email": email_admin,
+        "senha": "AdminTeste123",
+    })
+
+    assert resposta_login.status_code == 200, resposta_login.get_json()
+
+    token_admin = resposta_login.get_json()["access_token"]
+    headers_admin = {
+        "Authorization": f"Bearer {token_admin}"
+    }
+
     resposta = client.post("/veterinarios", json={
         "nome": nome,
         "especialidade": especialidade,
-    })
+    }, headers=headers_admin)
 
-    assert resposta.status_code == 201
+    assert resposta.status_code == 201, resposta.get_json()
 
-    veterinario_id = resposta.json["veterinario"]["id"]
+    veterinario_id = resposta.get_json()["veterinario"]["id"]
 
-    for dia in (
-        "segunda",
-        "terca",
-        "quarta",
-        "quinta",
-        "sexta",
-        "sabado",
-    ):
-        resposta = client.post("/disponibilidade", json={
+    # Disponibilidade padr?o para os testes de consultas.
+    for dia in ("segunda", "terca", "quarta", "quinta", "sexta", "sabado"):
+        disponibilidade = client.post("/disponibilidade", json={
             "veterinario_id": veterinario_id,
             "dia_semana": dia,
             "hora_inicio": "08:00",
             "hora_fim": "18:00",
-        })
+        }, headers=headers_admin)
 
-        assert resposta.status_code == 201, resposta.json
+        assert disponibilidade.status_code == 201, disponibilidade.get_json()
 
     return veterinario_id
-
-
-
 def criar_consulta(client, pet_id, veterinario_id, **campos):
     """Cadastra uma consulta com dados padrão. Qualquer campo pode ser sobrescrito."""
     dados = {
@@ -354,6 +374,26 @@ def test_buscar_consulta_por_id(client):
 def test_buscar_consulta_inexistente_retorna_404(client):
     assert client.get("/consultas/999").status_code == 404
 
+
+
+
+def test_tutor_nao_acessa_consulta_de_outro_tutor(client):
+    # Tutor A cria seu pet e agenda a consulta
+    tutor_a_id = criar_tutor(client)
+    pet_id = criar_pet(client, tutor_a_id)
+    vet_id = criar_veterinario(client)
+
+    consulta_id = criar_consulta(
+        client, pet_id, vet_id
+    ).json["consulta"]["id"]
+
+    # Tutor B autentica
+    criar_tutor(client, email="tutor_b@teste.com")
+
+    # Tutor B tenta acessar a consulta do Tutor A
+    resposta = client.get(f"/consultas/{consulta_id}")
+
+    assert resposta.status_code == 404
 
 # ---------- REMARCAR CONSULTAS ----------
 

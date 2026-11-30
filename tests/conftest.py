@@ -38,3 +38,39 @@ def client(app):
     """
 
     return app.test_client()
+
+@pytest.fixture
+def admin_client(client, app):
+    """Cliente autenticado como administrador para testes administrativos."""
+
+    resposta = client.post("/usuarios", json={
+        "nome": "Administrador Teste",
+        "email": "admin@teste.com",
+        "telefone": "83999999999",
+        "senha": "AdminTeste123",
+    })
+
+    assert resposta.status_code == 201, resposta.get_json()
+
+    with app.app_context():
+        from models.usuario import Usuario
+
+        administrador = db.session.query(Usuario).filter_by(
+            email="admin@teste.com"
+        ).first()
+
+        administrador.perfil = "admin"
+        db.session.commit()
+
+    resposta_login = client.post("/login", json={
+        "email": "admin@teste.com",
+        "senha": "AdminTeste123",
+    })
+
+    assert resposta_login.status_code == 200, resposta_login.get_json()
+
+    client.environ_base["HTTP_AUTHORIZATION"] = (
+        f"Bearer {resposta_login.json['access_token']}"
+    )
+
+    return client
