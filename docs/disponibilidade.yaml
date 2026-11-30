@@ -151,7 +151,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Erro'
         '409':
-          description: O horário informado se sobrepõe a outra disponibilidade.
+          description: O horário informado se sobrepõe a outra disponibilidade do veterinário, ou a alteração deixaria consultas agendadas fora do período de atendimento.
           content:
             application/json:
               schema:
@@ -177,6 +177,12 @@ paths:
                 $ref: '#/components/schemas/Mensagem'
         '404':
           description: Disponibilidade não encontrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+        '409':
+          description: Existem consultas agendadas ou remarcadas, a partir de hoje, que dependem deste período.
           content:
             application/json:
               schema:
@@ -240,17 +246,17 @@ paths:
                   summary: Horário disponível
                   value:
                     disponivel: true
-                    mensagem: Horário disponível
+                    mensagem: Horário disponível.
                 foraExpediente:
                   summary: Fora do expediente
                   value:
                     disponivel: false
-                    mensagem: Consulta fora do expediente disponível
+                    mensagem: Consulta fora do período de atendimento do veterinário.
                 conflito:
                   summary: Conflito com outra consulta
                   value:
                     disponivel: false
-                    mensagem: Veterinário já possui consulta neste horário
+                    mensagem: O veterinário já possui consulta neste horário.
         '400':
           description: Parâmetros ausentes ou inválidos.
           content:
@@ -343,7 +349,7 @@ components:
       properties:
         mensagem:
           type: string
-          example: Disponibilidade cadastrada com sucesso
+          example: Disponibilidade cadastrada com sucesso.
         disponibilidade:
           $ref: '#/components/schemas/Disponibilidade'
 
@@ -358,7 +364,7 @@ components:
           example: true
         mensagem:
           type: string
-          example: Horário disponível
+          example: Horário disponível.
 
     Mensagem:
       type: object
@@ -367,7 +373,7 @@ components:
       properties:
         mensagem:
           type: string
-          example: Disponibilidade excluída com sucesso
+          example: Disponibilidade excluída com sucesso.
 
     Erro:
       type: object
