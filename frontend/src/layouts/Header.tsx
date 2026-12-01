@@ -8,7 +8,14 @@ import {
   Stack,
 } from '@mui/material';
 
+import { NavLink } from 'react-router-dom';
+
+import useAuth from '../hooks/useAuth';
+
 export default function Header() {
+  const { usuario } = useAuth();
+  const inicial = usuario?.nome.trim().charAt(0).toUpperCase() || 'U';
+
   return (
     <AppBar
       position="static"
@@ -50,18 +57,20 @@ export default function Header() {
               variant="body2"
               sx={{ fontWeight: 600 }}
               >
-              Usuário
+              {usuario?.nome ?? 'Usuário'}
             </Typography>
 
             <Typography
               variant="caption"
               color="text.secondary"
             >
-              Minha conta
+              {usuario?.email ?? 'Minha conta'}
             </Typography>
           </Box>
 
           <Avatar
+            component={NavLink}
+            to="/perfil"
             sx={{
               bgcolor: 'primary.main',
               color: '#FFFFFF',
@@ -69,7 +78,7 @@ export default function Header() {
               height: 42,
             }}
           >
-            U
+            {inicial}
           </Avatar>
         </Stack>
       </Toolbar>
