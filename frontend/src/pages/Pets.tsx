@@ -1,10 +1,18 @@
 import { useEffect, useState } from 'react';
+import axios from 'axios';
 import {
   Alert,
   Box,
+  Button,
   Card,
   CardContent,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  MenuItem,
+  Snackbar,
   Stack,
   Table,
   TableBody,
@@ -12,8 +20,10 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
   Typography,
 } from '@mui/material';
+import AddIcon from '@mui/icons-material/Add';
 
 import api from '../services/api';
 
@@ -27,6 +37,29 @@ interface Pet {
   usuario_id: number;
 }
 
+interface PetResposta {
+  mensagem: string;
+  pet: Pet;
+}
+
+interface FormularioPet {
+  nome: string;
+  especie: string;
+  raca: string;
+  sexo: string;
+  data_nascimento: string;
+  usuario_id: string;
+}
+
+const formularioVazio: FormularioPet = {
+  nome: '',
+  especie: '',
+  raca: '',
+  sexo: '',
+  data_nascimento: '',
+  usuario_id: '',
+};
+
 function formatarData(data: string | null): string {
   if (!data) {
     return '—';
@@ -35,10 +68,23 @@ function formatarData(data: string | null): string {
   return `${dia}/${mes}/${ano}`;
 }
 
+function obterMensagemErro(error: unknown): string {
+  if (axios.isAxiosError<{ erro?: string }>(error) && error.response?.data?.erro) {
+    return error.response.data.erro;
+  }
+  return 'Não foi possível conectar ao servidor. Tente novamente.';
+}
+
 export default function Pets() {
   const [pets, setPets] = useState<Pet[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
+
+  const [formularioAberto, setFormularioAberto] = useState(false);
+  const [formulario, setFormulario] = useState<FormularioPet>(formularioVazio);
+  const [salvando, setSalvando] = useState(false);
+  const [erroFormulario, setErroFormulario] = useState<string | null>(null);
+  const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
 
   useEffect(() => {
     async function carregarPets() {
@@ -56,6 +102,48 @@ export default function Pets() {
 
     carregarPets();
   }, []);
+
+  function abrirFormulario() {
+    setFormulario(formularioVazio);
+    setErroFormulario(null);
+    setFormularioAberto(true);
+  }
+
+  function fecharFormulario() {
+    if (salvando) {
+      return;
+    }
+    setFormularioAberto(false);
+  }
+
+  function alterarCampo(campo: keyof FormularioPet, valor: string) {
+    setFormulario((atual) => ({ ...atual, [campo]: valor }));
+  }
+
+  async function salvarPet() {
+    setSalvando(true);
+    setErroFormulario(null);
+
+    const dados = {
+      nome: formulario.nome.trim(),
+      especie: formulario.especie.trim(),
+      raca: formulario.raca.trim() || null,
+      sexo: formulario.sexo,
+      data_nascimento: formulario.data_nascimento || null,
+      usuario_id: formulario.usuario_id ? Number(formulario.usuario_id) : null,
+    };
+
+    try {
+      const resposta = await api.post<PetResposta>('/pets', dados);
+      setPets((lista) => [...lista, resposta.data.pet]);
+      setMensagemSucesso(resposta.data.mensagem);
+      setFormularioAberto(false);
+    } catch (error) {
+      setErroFormulario(obterMensagemErro(error));
+    } finally {
+      setSalvando(false);
+    }
+  }
 
   function renderizarConteudo() {
     if (carregando) {
@@ -110,18 +198,98 @@ export default function Pets() {
 
   return (
     <Stack spacing={3}>
-      <Box>
-        <Typography variant="h4" gutterBottom>
-          Pets
-        </Typography>
-        <Typography color="text.secondary">
-          Gerencie os pacientes da clínica veterinária.
-        </Typography>
-      </Box>
+      <Stack
+        direction="row"
+        sx={{ justifyContent: 'space-between', alignItems: 'center' }}
+      >
+        <Box>
+          <Typography variant="h4" gutterBottom>
+            Pets
+          </Typography>
+          <Typography color="text.secondary">
+            Gerencie os pacientes da clínica veterinária.
+          </Typography>
+        </Box>
+
+        <Button variant="contained" startIcon={<AddIcon />} onClick={abrirFormulario}>
+          Novo pet
+        </Button>
+      </Stack>
 
       <Card>
         <CardContent>{renderizarConteudo()}</CardContent>
       </Card>
+
+      <Dialog open={formularioAberto} onClose={fecharFormulario} fullWidth maxWidth="sm">
+        <DialogTitle>Novo pet</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            {erroFormulario && <Alert severity="error">{erroFormulario}</Alert>}
+
+            <TextField
+              label="Nome"
+              required
+              value={formulario.nome}
+              onChange={(e) => alterarCampo('nome', e.target.value)}
+            />
+            <TextField
+              label="Espécie"
+              required
+              value={formulario.especie}
+              onChange={(e) => alterarCampo('especie', e.target.value)}
+            />
+            <TextField
+              label="Raça"
+              value={formulario.raca}
+              onChange={(e) => alterarCampo('raca', e.target.value)}
+            />
+            <TextField
+              select
+              label="Sexo"
+              required
+              value={formulario.sexo}
+              onChange={(e) => alterarCampo('sexo', e.target.value)}
+            >
+              <MenuItem value="Macho">Macho</MenuItem>
+              <MenuItem value="Fêmea">Fêmea</MenuItem>
+            </TextField>
+            <TextField
+              label="Data de nascimento"
+              type="date"
+              value={formulario.data_nascimento}
+              onChange={(e) => alterarCampo('data_nascimento', e.target.value)}
+              slotProps={{ inputLabel: { shrink: true } }}
+            />
+            <TextField
+              label="ID do tutor"
+              type="number"
+              required
+              value={formulario.usuario_id}
+              onChange={(e) => alterarCampo('usuario_id', e.target.value)}
+              helperText="ID do usuário dono do pet"
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={fecharFormulario} disabled={salvando}>
+            Cancelar
+          </Button>
+          <Button variant="contained" onClick={salvarPet} disabled={salvando}>
+            {salvando ? 'Salvando...' : 'Salvar'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Snackbar
+        open={Boolean(mensagemSucesso)}
+        autoHideDuration={4000}
+        onClose={() => setMensagemSucesso(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        <Alert severity="success" variant="filled" onClose={() => setMensagemSucesso(null)}>
+          {mensagemSucesso}
+        </Alert>
+      </Snackbar>
     </Stack>
   );
 }
