@@ -21,6 +21,8 @@ import LogoutIcon from '@mui/icons-material/Logout';
 
 import { NavLink } from 'react-router-dom';
 
+import useAuth from '../hooks/useAuth';
+
 export const drawerWidth = 250;
 
 const menuItems = [
@@ -57,6 +59,8 @@ const menuItems = [
 ];
 
 export default function Sidebar() {
+  const { sair } = useAuth();
+
   return (
     <Drawer
       variant="permanent"
@@ -165,8 +169,15 @@ export default function Sidebar() {
 
         <List sx={{ px: 1 }}>
           <ListItemButton
-            disabled
-            sx={{ borderRadius: 2 }}
+            onClick={sair}
+            sx={{
+              borderRadius: 2,
+              color: '#FFFFFF',
+
+              '&:hover': {
+                backgroundColor: 'rgba(255,255,255,0.1)',
+              },
+            }}
           >
             <ListItemIcon sx={{ color: '#FFFFFF' }}>
               <LogoutIcon />
