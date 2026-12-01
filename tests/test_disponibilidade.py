@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 import pytest
 
 from app import create_app
@@ -130,11 +132,36 @@ def test_criar_para_veterinario_inexistente_retorna_404(client):
     assert resposta.status_code == 404
 
 
-def test_criar_duplicada_no_mesmo_dia_retorna_409(client):
+def test_criar_multiplos_periodos_no_mesmo_dia(client):
+    vet_id = criar_veterinario(client)
+    primeiro = criar_disponibilidade(client, vet_id)
+
+    segundo = criar_disponibilidade(
+        client, vet_id, hora_inicio="13:00", hora_fim="17:00"
+    )
+
+    assert primeiro.status_code == 201
+    assert segundo.status_code == 201
+
+
+def test_criar_periodos_adjacentes_no_mesmo_dia(client):
     vet_id = criar_veterinario(client)
     criar_disponibilidade(client, vet_id)
 
-    resposta = criar_disponibilidade(client, vet_id)
+    resposta = criar_disponibilidade(
+        client, vet_id, hora_inicio="12:00", hora_fim="16:00"
+    )
+
+    assert resposta.status_code == 201
+
+
+def test_criar_periodos_sobrepostos_retorna_409(client):
+    vet_id = criar_veterinario(client)
+    criar_disponibilidade(client, vet_id)
+
+    resposta = criar_disponibilidade(
+        client, vet_id, hora_inicio="11:00", hora_fim="14:00"
+    )
 
     assert resposta.status_code == 409
 
@@ -351,3 +378,155 @@ def test_verificar_disponibilidade_no_domingo_retorna_indisponivel(client):
 
     assert resposta.status_code == 200
     assert resposta.json["disponivel"] is False
+
+
+# ---------- ORDENAÇÃO ----------
+
+def test_listar_ordena_pelos_dias_da_semana(client):
+    vet_id = criar_veterinario(client)
+    criar_disponibilidade(client, vet_id, dia_semana="sabado")
+    criar_disponibilidade(client, vet_id, dia_semana="quarta")
+    criar_disponibilidade(client, vet_id, dia_semana="segunda")
+
+    resposta = client.get(f"/disponibilidade?veterinario_id={vet_id}")
+
+    dias = [item["dia_semana"] for item in resposta.json]
+    assert dias == ["segunda", "quarta", "sabado"]
+
+
+# ---------- VERIFICAR: VETERINÁRIO INEXISTENTE ----------
+
+def test_verificar_veterinario_inexistente_retorna_404(client):
+    resposta = client.get(
+        "/disponibilidade/verificar?veterinario_id=999"
+        "&data=2026-11-23&hora=09:00"
+    )
+
+    assert resposta.status_code == 404
+
+
+# ---------- PROTEÇÃO DAS CONSULTAS AGENDADAS ----------
+
+def proxima_segunda():
+    """Primeira segunda-feira depois de hoje (sempre uma data futura)."""
+    hoje = date.today()
+    return hoje + timedelta(days=7 - hoje.weekday())
+
+
+def segunda_passada():
+    """Uma segunda-feira já passada."""
+    hoje = date.today()
+    return hoje - timedelta(days=hoje.weekday() + 7)
+
+
+def criar_pet(client):
+    """Cadastra um tutor e um pet e devolve o id do pet."""
+    tutor = client.post("/usuarios", json={
+        "nome": "Tutor Teste",
+        "email": "tutor.disponibilidade@teste.com",
+        "telefone": "83999999999",
+        "senha": "senhaSegura123",
+    })
+    assert tutor.status_code == 201
+
+    pet = client.post("/pets", json={
+        "nome": "Rex",
+        "especie": "Cachorro",
+        "raca": "Labrador",
+        "sexo": "Macho",
+        "data_nascimento": "2023-01-15",
+        "usuario_id": tutor.json["usuario"]["id"],
+    })
+    assert pet.status_code == 201
+    return pet.json["pet"]["id"]
+
+
+def criar_consulta(client, vet_id, data_consulta, hora="09:00"):
+    """Agenda uma consulta de 30 minutos e devolve o id dela."""
+    resposta = client.post("/consultas", json={
+        "pet_id": criar_pet(client),
+        "veterinario_id": vet_id,
+        "data": data_consulta.isoformat(),
+        "hora": hora,
+        "motivo": "Consulta de rotina",
+    })
+    assert resposta.status_code == 201, resposta.json
+    return resposta.json["consulta"]["id"]
+
+
+def test_excluir_com_consulta_agendada_retorna_409(client):
+    vet_id = criar_veterinario(client)
+    id_ = criar_disponibilidade(client, vet_id).json["disponibilidade"]["id"]
+    criar_consulta(client, vet_id, proxima_segunda())
+
+    resposta = client.delete(f"/disponibilidade/{id_}")
+
+    assert resposta.status_code == 409
+    assert "consultas agendadas" in resposta.json["erro"]
+    assert client.get(f"/disponibilidade/{id_}").status_code == 200
+
+
+def test_excluir_com_consulta_cancelada_e_permitido(client):
+    vet_id = criar_veterinario(client)
+    id_ = criar_disponibilidade(client, vet_id).json["disponibilidade"]["id"]
+    consulta_id = criar_consulta(client, vet_id, proxima_segunda())
+    assert client.put(f"/consultas/{consulta_id}/cancelar").status_code == 200
+
+    resposta = client.delete(f"/disponibilidade/{id_}")
+
+    assert resposta.status_code == 200
+
+
+def test_excluir_com_consulta_ja_realizada_no_passado_e_permitido(client):
+    vet_id = criar_veterinario(client)
+    id_ = criar_disponibilidade(client, vet_id).json["disponibilidade"]["id"]
+    criar_consulta(client, vet_id, segunda_passada())
+
+    resposta = client.delete(f"/disponibilidade/{id_}")
+
+    assert resposta.status_code == 200
+
+
+def test_excluir_periodo_sem_consultas_dele_e_permitido(client):
+    vet_id = criar_veterinario(client)
+    manha = criar_disponibilidade(client, vet_id).json["disponibilidade"]["id"]
+    criar_disponibilidade(client, vet_id, hora_inicio="13:00", hora_fim="17:00")
+
+    # A consulta é à tarde e não depende do período da manhã.
+    criar_consulta(client, vet_id, proxima_segunda(), hora="14:00")
+
+    resposta = client.delete(f"/disponibilidade/{manha}")
+
+    assert resposta.status_code == 200
+
+
+def test_reduzir_periodo_deixando_consulta_de_fora_retorna_409(client):
+    vet_id = criar_veterinario(client)
+    id_ = criar_disponibilidade(client, vet_id).json["disponibilidade"]["id"]
+    criar_consulta(client, vet_id, proxima_segunda(), hora="11:00")
+
+    resposta = client.put(f"/disponibilidade/{id_}", json={"hora_fim": "10:00"})
+
+    assert resposta.status_code == 409
+    assert client.get(f"/disponibilidade/{id_}").json["hora_fim"] == "12:00"
+
+
+def test_mudar_dia_com_consulta_agendada_retorna_409(client):
+    vet_id = criar_veterinario(client)
+    id_ = criar_disponibilidade(client, vet_id).json["disponibilidade"]["id"]
+    criar_consulta(client, vet_id, proxima_segunda())
+
+    resposta = client.put(f"/disponibilidade/{id_}", json={"dia_semana": "terca"})
+
+    assert resposta.status_code == 409
+
+
+def test_alterar_mantendo_consulta_coberta_e_permitido(client):
+    vet_id = criar_veterinario(client)
+    id_ = criar_disponibilidade(client, vet_id).json["disponibilidade"]["id"]
+    criar_consulta(client, vet_id, proxima_segunda(), hora="09:00")
+
+    resposta = client.put(f"/disponibilidade/{id_}", json={"hora_fim": "10:00"})
+
+    assert resposta.status_code == 200
+    assert resposta.json["disponibilidade"]["hora_fim"] == "10:00"
