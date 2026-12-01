@@ -10,6 +10,7 @@ import {
   Dialog,
   DialogActions,
   DialogContent,
+  DialogContentText,
   DialogTitle,
   IconButton,
   MenuItem,
@@ -26,6 +27,7 @@ import {
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
 
 import api from '../services/api';
@@ -88,6 +90,11 @@ export default function Pets() {
   const [petEmEdicao, setPetEmEdicao] = useState<Pet | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erroFormulario, setErroFormulario] = useState<string | null>(null);
+
+  const [petParaExcluir, setPetParaExcluir] = useState<Pet | null>(null);
+  const [excluindo, setExcluindo] = useState(false);
+  const [erroExclusao, setErroExclusao] = useState<string | null>(null);
+
   const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
 
   useEffect(() => {
@@ -173,6 +180,41 @@ export default function Pets() {
     }
   }
 
+  function abrirExclusao(pet: Pet) {
+    setPetParaExcluir(pet);
+    setErroExclusao(null);
+  }
+
+  function fecharExclusao() {
+    if (excluindo) {
+      return;
+    }
+    setPetParaExcluir(null);
+  }
+
+  async function confirmarExclusao() {
+    if (!petParaExcluir) {
+      return;
+    }
+
+    setExcluindo(true);
+    setErroExclusao(null);
+
+    try {
+      const resposta = await api.delete<{ mensagem: string }>(
+        `/pets/${petParaExcluir.id}`
+      );
+      const idExcluido = petParaExcluir.id;
+      setPets((lista) => lista.filter((pet) => pet.id !== idExcluido));
+      setMensagemSucesso(resposta.data.mensagem);
+      setPetParaExcluir(null);
+    } catch (error) {
+      setErroExclusao(obterMensagemErro(error));
+    } finally {
+      setExcluindo(false);
+    }
+  }
+
   function renderizarConteudo() {
     if (carregando) {
       return (
@@ -221,6 +263,11 @@ export default function Pets() {
                   <Tooltip title="Editar">
                     <IconButton color="primary" onClick={() => abrirEdicao(pet)}>
                       <EditIcon />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip title="Excluir">
+                    <IconButton color="error" onClick={() => abrirExclusao(pet)}>
+                      <DeleteIcon />
                     </IconButton>
                   </Tooltip>
                 </TableCell>
@@ -312,6 +359,35 @@ export default function Pets() {
           </Button>
           <Button variant="contained" onClick={salvarPet} disabled={salvando}>
             {salvando ? 'Salvando...' : 'Salvar'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog open={Boolean(petParaExcluir)} onClose={fecharExclusao} maxWidth="xs" fullWidth>
+        <DialogTitle>Excluir pet</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2}>
+            {erroExclusao && <Alert severity="error">{erroExclusao}</Alert>}
+            <DialogContentText>
+              Tem certeza que deseja excluir <strong>{petParaExcluir?.nome}</strong>?
+            </DialogContentText>
+            <Alert severity="warning">
+              As consultas deste pet também serão excluídas. Esta ação não pode ser
+              desfeita.
+            </Alert>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={fecharExclusao} disabled={excluindo}>
+            Cancelar
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={confirmarExclusao}
+            disabled={excluindo}
+          >
+            {excluindo ? 'Excluindo...' : 'Excluir'}
           </Button>
         </DialogActions>
       </Dialog>
