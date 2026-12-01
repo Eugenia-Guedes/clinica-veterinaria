@@ -11,6 +11,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  IconButton,
   MenuItem,
   Snackbar,
   Stack,
@@ -21,9 +22,11 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
+import EditIcon from '@mui/icons-material/Edit';
 
 import api from '../services/api';
 
@@ -82,6 +85,7 @@ export default function Pets() {
 
   const [formularioAberto, setFormularioAberto] = useState(false);
   const [formulario, setFormulario] = useState<FormularioPet>(formularioVazio);
+  const [petEmEdicao, setPetEmEdicao] = useState<Pet | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erroFormulario, setErroFormulario] = useState<string | null>(null);
   const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
@@ -103,8 +107,23 @@ export default function Pets() {
     carregarPets();
   }, []);
 
-  function abrirFormulario() {
+  function abrirCadastro() {
+    setPetEmEdicao(null);
     setFormulario(formularioVazio);
+    setErroFormulario(null);
+    setFormularioAberto(true);
+  }
+
+  function abrirEdicao(pet: Pet) {
+    setPetEmEdicao(pet);
+    setFormulario({
+      nome: pet.nome,
+      especie: pet.especie,
+      raca: pet.raca ?? '',
+      sexo: pet.sexo,
+      data_nascimento: pet.data_nascimento ?? '',
+      usuario_id: String(pet.usuario_id),
+    });
     setErroFormulario(null);
     setFormularioAberto(true);
   }
@@ -134,9 +153,18 @@ export default function Pets() {
     };
 
     try {
-      const resposta = await api.post<PetResposta>('/pets', dados);
-      setPets((lista) => [...lista, resposta.data.pet]);
-      setMensagemSucesso(resposta.data.mensagem);
+      if (petEmEdicao) {
+        const resposta = await api.put<PetResposta>(`/pets/${petEmEdicao.id}`, dados);
+        const petAtualizado = resposta.data.pet;
+        setPets((lista) =>
+          lista.map((pet) => (pet.id === petAtualizado.id ? petAtualizado : pet))
+        );
+        setMensagemSucesso(resposta.data.mensagem);
+      } else {
+        const resposta = await api.post<PetResposta>('/pets', dados);
+        setPets((lista) => [...lista, resposta.data.pet]);
+        setMensagemSucesso(resposta.data.mensagem);
+      }
       setFormularioAberto(false);
     } catch (error) {
       setErroFormulario(obterMensagemErro(error));
@@ -177,6 +205,7 @@ export default function Pets() {
               <TableCell>Sexo</TableCell>
               <TableCell>Nascimento</TableCell>
               <TableCell>Tutor (ID)</TableCell>
+              <TableCell align="right">Ações</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -188,6 +217,13 @@ export default function Pets() {
                 <TableCell>{pet.sexo}</TableCell>
                 <TableCell>{formatarData(pet.data_nascimento)}</TableCell>
                 <TableCell>{pet.usuario_id}</TableCell>
+                <TableCell align="right">
+                  <Tooltip title="Editar">
+                    <IconButton color="primary" onClick={() => abrirEdicao(pet)}>
+                      <EditIcon />
+                    </IconButton>
+                  </Tooltip>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -211,7 +247,7 @@ export default function Pets() {
           </Typography>
         </Box>
 
-        <Button variant="contained" startIcon={<AddIcon />} onClick={abrirFormulario}>
+        <Button variant="contained" startIcon={<AddIcon />} onClick={abrirCadastro}>
           Novo pet
         </Button>
       </Stack>
@@ -221,7 +257,7 @@ export default function Pets() {
       </Card>
 
       <Dialog open={formularioAberto} onClose={fecharFormulario} fullWidth maxWidth="sm">
-        <DialogTitle>Novo pet</DialogTitle>
+        <DialogTitle>{petEmEdicao ? 'Editar pet' : 'Novo pet'}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             {erroFormulario && <Alert severity="error">{erroFormulario}</Alert>}
